@@ -14,9 +14,9 @@ export const getYoutubeId = (url: string): string | null => {
   // Standard video URL: youtube.com/watch?v=VIDEO_ID
   // Mobile/shortened video URL: youtu.be/VIDEO_ID
   // Embed URL: youtube.com/embed/VIDEO_ID
-  // Shorts URL: youtube.com/shorts/VIDEO_ID
+  // Shorts / Live URL: youtube.com/shorts/VIDEO_ID, youtube.com/live/VIDEO_ID
 
-  const regExp = /^.*(youtu.be\/|v\/|u\/\w\/|embed\/|watch\?v=|\&v=|shorts\/)([^#\&\?]*).*/;
+  const regExp = /^.*(youtu.be\/|v\/|u\/\w\/|embed\/|watch\?v=|\&v=|shorts\/|live\/)([^#\&\?]*).*/;
   const match = url.match(regExp);
 
   return (match && match[2].length === 11) ? match[2] : null;

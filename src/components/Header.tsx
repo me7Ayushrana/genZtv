@@ -6,12 +6,14 @@ import { useProfileStore } from '../store/useProfile';
 import { 
   Monitor, LayoutGrid, Share2, Play, Pause, 
   RotateCcw, Sparkles, BarChart2, Check, Edit2, Sun, Moon, Timer,
-  Maximize2, Minimize2, Home, LogOut, Puzzle
+  Maximize2, Minimize2, Home, LogOut, Puzzle, SlidersHorizontal
 } from 'lucide-react';
 
 interface HeaderProps {
   onGoHome: () => void;
   onOpenExtension: () => void;
+  onToggleAtmosphere: () => void;
+  isAtmosphereOpen: boolean;
   onOpenStats: () => void;
   onOpenPomodoro: () => void;
   onOpenForge: () => void;
@@ -22,6 +24,8 @@ interface HeaderProps {
 export const Header: React.FC<HeaderProps> = ({ 
   onGoHome,
   onOpenExtension,
+  onToggleAtmosphere,
+  isAtmosphereOpen,
   onOpenStats, 
   onOpenPomodoro, 
   onOpenForge,
@@ -275,6 +279,24 @@ export const Header: React.FC<HeaderProps> = ({
 
         {/* Grouped Utility Icons */}
         <div className="h-8 hidden sm:flex items-center bg-aether-bg/50 border border-aether-border/50 rounded-lg p-0.5">
+          <button
+            type="button"
+            data-atmosphere-trigger="true"
+            onClick={onToggleAtmosphere}
+            className={`relative h-7 px-2 rounded-md flex items-center gap-1.5 text-xs transition-colors ${
+              isAtmosphereOpen
+                ? 'bg-aether-text/[0.12] text-aether-text'
+                : 'text-aether-muted hover:text-aether-text hover:bg-aether-text/[0.08]'
+            }`}
+            title="Atmosphere (Background & Audio)"
+          >
+            <SlidersHorizontal className="w-3.5 h-3.5" />
+            <span className="hidden xl:inline">Atmosphere</span>
+            {activeWS?.bgSettings?.musicPlaying && activeWS?.bgSettings?.musicId && (
+              <span className="w-1.5 h-1.5 rounded-full bg-aether-primary flex-shrink-0" />
+            )}
+          </button>
+          <div className="w-px h-3.5 bg-aether-border/50 mx-0.5" />
           <button
             onClick={onOpenStats}
             className="h-7 w-7 rounded-md flex items-center justify-center text-aether-muted hover:text-aether-text hover:bg-aether-text/[0.08] transition-colors"

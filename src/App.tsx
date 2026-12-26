@@ -16,6 +16,7 @@ import { ExtensionModal } from './components/panels/ExtensionModal';
 import { ProfileGate } from './components/panels/ProfileGate';
 import { SafariNoticeBanner } from './components/SafariNoticeBanner';
 import { BackgroundAtmosphere } from './components/canvas/BackgroundAtmosphere';
+import { AtmosphereController } from './components/canvas/AtmosphereController';
 import { Minimize2, Maximize2, Layers, ArrowRight, Play, Lock, AlertTriangle, LogOut, CheckCircle2, CircleDot, XCircle, Puzzle, X, MonitorPlay, Image, FileText, Music, Palette, Timer, Globe } from 'lucide-react';
 
 const formatTimer = (secs: number) => {
@@ -58,6 +59,8 @@ function App() {
   const [pomodoroOpen, setPomodoroOpen] = useState(false);
   const [emergencyExitOpen, setEmergencyExitOpen] = useState(false);
   const [extensionModalOpen, setExtensionModalOpen] = useState(false);
+  const [atmosphereOpen, setAtmosphereOpen] = useState(false);
+  const [atmosphereAnchor, setAtmosphereAnchor] = useState<'navbar' | 'fab'>('navbar');
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [showIntro, setShowIntro] = useState(false);
   const [tabSwitchAwaySeconds, setTabSwitchAwaySeconds] = useState<number | null>(null);
@@ -79,6 +82,7 @@ function App() {
     setStatsOpen(false);
     setPomodoroOpen(false);
     setEmergencyExitOpen(false);
+    setAtmosphereOpen(false);
     setShowIntro(false);
     setTabSwitchAwaySeconds(null);
     tabLeftAtRef.current = null;
@@ -709,6 +713,15 @@ function App() {
         <Header 
           onGoHome={handleGoHome}
           onOpenExtension={() => setExtensionModalOpen(true)}
+          onToggleAtmosphere={() => {
+            if (atmosphereOpen && atmosphereAnchor === 'navbar') {
+              setAtmosphereOpen(false);
+            } else {
+              setAtmosphereAnchor('navbar');
+              setAtmosphereOpen(true);
+            }
+          }}
+          isAtmosphereOpen={atmosphereOpen && atmosphereAnchor === 'navbar'}
           onOpenStats={() => setStatsOpen(true)}
           onOpenPomodoro={() => setPomodoroOpen(true)}
           onOpenForge={() => setForgeOpen(!forgeOpen)}
@@ -716,6 +729,22 @@ function App() {
           isFullscreen={isFullscreen}
         />
       )}
+
+      {/* Atmosphere Controller (synced between navbar button and bottom-right pill) */}
+      <AtmosphereController
+        isOpen={atmosphereOpen}
+        anchor={atmosphereAnchor}
+        hideFab={isFullscreen}
+        onToggleFromFab={() => {
+          if (atmosphereOpen && atmosphereAnchor === 'fab') {
+            setAtmosphereOpen(false);
+          } else {
+            setAtmosphereAnchor('fab');
+            setAtmosphereOpen(true);
+          }
+        }}
+        onClose={() => setAtmosphereOpen(false)}
+      />
 
       {/* Main shell: Sidebar + Workspace Stage + Theme Forge */}
       <div className="flex-1 flex min-h-0 relative overflow-hidden">

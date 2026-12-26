@@ -25,7 +25,6 @@ import {
   Maximize2,
   LayoutGrid,
 } from 'lucide-react';
-import { AtmosphereController } from './AtmosphereController';
 
 export const Stage: React.FC = () => {
   const { 
@@ -276,9 +275,6 @@ export const Stage: React.FC = () => {
           </button>
         </div>
       )}
-
-      {/* Floating Atmosphere panel controls */}
-      <AtmosphereController />
 
       {/* Zoom and Pan Controls Overlay (Freeform only, hidden in Tab View) */}
       {!isPresetLayout && !isTabView && (
