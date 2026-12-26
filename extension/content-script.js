@@ -98,6 +98,33 @@
           requestId,
           ...res,
         });
+        return;
+      }
+
+      if (type === 'GENZTV_EXT_SYNC_BLOCKER') {
+        const res = await chrome.runtime.sendMessage({
+          type: 'GENZTV_SYNC_BLOCKER',
+          active: Boolean(data.active),
+          endsAt: typeof data.endsAt === 'number' ? data.endsAt : null,
+          domains: Array.isArray(data.domains) ? data.domains : [],
+        });
+        postToPage({
+          type: 'GENZTV_EXT_RESPONSE',
+          requestId,
+          ...res,
+        });
+        return;
+      }
+
+      if (type === 'GENZTV_EXT_CLEAR_BLOCKER') {
+        const res = await chrome.runtime.sendMessage({
+          type: 'GENZTV_CLEAR_BLOCKER',
+        });
+        postToPage({
+          type: 'GENZTV_EXT_RESPONSE',
+          requestId,
+          ...res,
+        });
       }
     } catch (err) {
       postToPage({

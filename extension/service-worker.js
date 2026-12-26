@@ -10,7 +10,12 @@ const ALLOWED_HOST_PATTERNS = [
 const SESSION_KEYS = {
   tabRules: 'genztv_tab_rules',
   nextRuleId: 'genztv_next_rule_id',
+  blockerRuleIds: 'genztv_blocker_rule_ids',
+  blockerState: 'genztv_blocker_state',
 };
+
+const BLOCKER_ALARM_NAME = 'genztv-focus-blocker-expiry';
+const BLOCKER_RULE_ID_BASE = 20000;
 
 const LOCAL_KEYS = {
   approvedDomains: 'genztv_approved_domains',
@@ -212,9 +217,119 @@ async function applyRulesForApprovedDomainOnOpenTabs(domain) {
   }
 }
 
+// ── Focus Site Blocker (active ONLY while a focus timer is running) ──
+
+async function getBlockerState() {
+  const result = await chrome.storage.session.get([
+    SESSION_KEYS.blockerRuleIds,
+    SESSION_KEYS.blockerState,
+  ]);
+  return {
+    ruleIds: Array.isArray(result[SESSION_KEYS.blockerRuleIds])
+      ? result[SESSION_KEYS.blockerRuleIds]
+      : [],
+    state: result[SESSION_KEYS.blockerState] || {
+      active: false,
+      endsAt: null,
+      ownerTabId: null,
+      domains: [],
+    },
+  };
+}
+
+async function clearFocusBlockerRules() {
+  const { ruleIds } = await getBlockerState();
+  if (ruleIds.length > 0) {
+    try {
+      await chrome.declarativeNetRequest.updateSessionRules({
+        addRules: [],
+        removeRuleIds: ruleIds,
+      });
+    } catch (err) {
+      console.warn('Error clearing focus blocker rules:', err);
+    }
+  }
+  await chrome.alarms.clear(BLOCKER_ALARM_NAME);
+  await chrome.storage.session.set({
+    [SESSION_KEYS.blockerRuleIds]: [],
+    [SESSION_KEYS.blockerState]: {
+      active: false,
+      endsAt: null,
+      ownerTabId: null,
+      domains: [],
+    },
+  });
+}
+
+async function syncFocusBlockerRules({ active, endsAt, domains, ownerTabId }) {
+  await clearFocusBlockerRules();
+
+  if (!active || !Array.isArray(domains) || domains.length === 0) {
+    return { active: false, domains: [], ruleCount: 0 };
+  }
+
+  const now = Date.now();
+  const validEndsAt = typeof endsAt === 'number' ? endsAt : null;
+  if (validEndsAt !== null && validEndsAt <= now) {
+    return { active: false, domains: [], ruleCount: 0 };
+  }
+
+  const normalized = Array.from(
+    new Set(domains.map((d) => normalizeDomain(d)).filter(Boolean))
+  );
+  if (normalized.length === 0) {
+    return { active: false, domains: [], ruleCount: 0 };
+  }
+
+  const addRules = normalized.map((domain, index) => ({
+    id: BLOCKER_RULE_ID_BASE + index,
+    priority: 2,
+    action: { type: 'block' },
+    condition: {
+      requestDomains: [domain],
+      resourceTypes: ['main_frame'],
+    },
+  }));
+
+  const ruleIds = addRules.map((r) => r.id);
+
+  await chrome.declarativeNetRequest.updateSessionRules({
+    addRules,
+    removeRuleIds: [],
+  });
+
+  await chrome.storage.session.set({
+    [SESSION_KEYS.blockerRuleIds]: ruleIds,
+    [SESSION_KEYS.blockerState]: {
+      active: true,
+      endsAt: validEndsAt,
+      ownerTabId: ownerTabId ?? null,
+      domains: normalized,
+    },
+  });
+
+  // Schedule persistent alarm to auto-unblock when focus timer expires
+  // (works even if the service worker sleeps or the genZtv tab is closed).
+  if (validEndsAt !== null) {
+    await chrome.alarms.create(BLOCKER_ALARM_NAME, { when: validEndsAt });
+  }
+
+  return { active: true, domains: normalized, ruleCount: ruleIds.length };
+}
+
+chrome.alarms.onAlarm.addListener(async (alarm) => {
+  if (alarm.name === BLOCKER_ALARM_NAME) {
+    await clearFocusBlockerRules();
+  }
+});
+
 // Clean up session rules when a genZtv tab closes
 chrome.tabs.onRemoved.addListener(async (tabId) => {
   await removeAllRulesForTab(tabId);
+  const { state } = await getBlockerState();
+  if (state.active && state.ownerTabId === tabId) {
+    await clearFocusBlockerRules();
+  }
 });
 
 // Clean up session rules if a genZtv tab navigates to a non-genZtv origin
@@ -222,6 +337,10 @@ chrome.tabs.onUpdated.addListener(async (tabId, changeInfo) => {
   if (!changeInfo.url) return;
   if (!isAllowedGenZtvUrl(changeInfo.url)) {
     await removeAllRulesForTab(tabId);
+    const { state } = await getBlockerState();
+    if (state.active && state.ownerTabId === tabId) {
+      await clearFocusBlockerRules();
+    }
   }
 });
 
@@ -406,9 +525,32 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         return;
       }
 
+      if (type === 'GENZTV_SYNC_BLOCKER' && isFromAllowedTab) {
+        const result = await syncFocusBlockerRules({
+          active: Boolean(message.active),
+          endsAt: typeof message.endsAt === 'number' ? message.endsAt : null,
+          domains: Array.isArray(message.domains) ? message.domains : [],
+          ownerTabId: sender.tab?.id ?? null,
+        });
+        sendResponse({ ok: true, ...result });
+        return;
+      }
+
+      if (type === 'GENZTV_CLEAR_BLOCKER' && (isFromAllowedTab || isFromExtensionPopup)) {
+        await clearFocusBlockerRules();
+        sendResponse({ ok: true, active: false, domains: [], ruleCount: 0 });
+        return;
+      }
+
       if (type === 'GENZTV_GET_STATUS' && isFromExtensionPopup) {
         const approvedDomains = await getApprovedDomains();
         const tabRules = await getTabRulesMap();
+        const blocker = await getBlockerState();
+        // Auto-clear expired blocker state if alarm hadn't fired yet
+        if (blocker.state.active && blocker.state.endsAt && blocker.state.endsAt <= Date.now()) {
+          await clearFocusBlockerRules();
+          blocker.state = { active: false, endsAt: null, ownerTabId: null, domains: [] };
+        }
         const activeRuleCount = Object.values(tabRules).reduce(
           (sum, entries) => sum + (Array.isArray(entries) ? entries.length : 0),
           0
@@ -417,6 +559,8 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
           ok: true,
           approvedDomains,
           activeRuleCount,
+          blockerActive: Boolean(blocker.state.active),
+          blockerDomains: blocker.state.domains || [],
         });
         return;
       }

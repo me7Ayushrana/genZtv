@@ -3,6 +3,7 @@ const domainInput = document.getElementById('domainInput');
 const domainsList = document.getElementById('domainsList');
 const ruleCountEl = document.getElementById('ruleCount');
 const statusMsg = document.getElementById('statusMsg');
+const blockerStatusEl = document.getElementById('blockerStatus');
 
 function setStatus(text, isError = false) {
   statusMsg.textContent = text;
@@ -71,11 +72,45 @@ function renderDomains(domains) {
   }
 }
 
+function renderBlockerStatus(active, domains) {
+  blockerStatusEl.textContent = '';
+  if (!active || !Array.isArray(domains) || domains.length === 0) {
+    const empty = document.createElement('span');
+    empty.className = 'empty';
+    empty.textContent = 'Inactive (blocks only during focus)';
+    blockerStatusEl.appendChild(empty);
+    return;
+  }
+
+  const label = document.createElement('span');
+  label.textContent = `Blocking ${domains.length} ${domains.length === 1 ? 'site' : 'sites'}`;
+
+  const btn = document.createElement('button');
+  btn.type = 'button';
+  btn.className = 'btn-revoke';
+  btn.textContent = 'Unblock';
+  btn.addEventListener('click', async () => {
+    try {
+      const res = await chrome.runtime.sendMessage({ type: 'GENZTV_CLEAR_BLOCKER' });
+      if (res?.ok) {
+        setStatus('Cleared focus site blocks');
+        await loadStatus();
+      }
+    } catch (err) {
+      setStatus(err?.message || 'Error clearing blocks.', true);
+    }
+  });
+
+  blockerStatusEl.appendChild(label);
+  blockerStatusEl.appendChild(btn);
+}
+
 async function loadStatus() {
   try {
     const res = await chrome.runtime.sendMessage({ type: 'GENZTV_GET_STATUS' });
     if (res?.ok) {
       renderDomains(res.approvedDomains);
+      renderBlockerStatus(res.blockerActive, res.blockerDomains);
       const count = res.activeRuleCount || 0;
       ruleCountEl.textContent = `${count} active ${count === 1 ? 'rule' : 'rules'}`;
     }

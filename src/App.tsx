@@ -4,16 +4,19 @@ import { useProductivityStore } from './store/useProductivity';
 import { useProfileStore } from './store/useProfile';
 import { getProfileViewMode, setProfileViewMode } from './utils/profileStorage';
 import { isDistractionSuppressed } from './utils/focusSuppress';
+import { syncSiteBlocker, clearSiteBlocker, pingExtension } from './utils/extensionBridge';
 import { Header } from './components/Header';
 import { Sidebar } from './components/Sidebar';
 import { Stage } from './components/canvas/Stage';
 import { TheForge } from './components/forge/TheForge';
 import { StatsPanel } from './components/panels/StatsPanel';
 import { PomodoroOverlay } from './components/panels/PomodoroOverlay';
+import { EmergencyExitModal } from './components/panels/EmergencyExitModal';
+import { ExtensionModal } from './components/panels/ExtensionModal';
 import { ProfileGate } from './components/panels/ProfileGate';
 import { SafariNoticeBanner } from './components/SafariNoticeBanner';
 import { BackgroundAtmosphere } from './components/canvas/BackgroundAtmosphere';
-import { Minimize2, Maximize2, Layers, ArrowRight, Play, Pause, Lock, AlertTriangle, LogOut, X, MonitorPlay, Image, FileText, Music, Palette, Timer, Globe } from 'lucide-react';
+import { Minimize2, Maximize2, Layers, ArrowRight, Play, Lock, AlertTriangle, LogOut, CheckCircle2, CircleDot, XCircle, Puzzle, X, MonitorPlay, Image, FileText, Music, Palette, Timer, Globe } from 'lucide-react';
 
 const formatTimer = (secs: number) => {
   const m = Math.floor(Math.max(0, secs) / 60);
@@ -32,7 +35,19 @@ const formatTimeAway = (secs: number) => {
 
 function App() {
   const { importWorkspaceFromHash, workspaces, setActiveWorkspace, activeWorkspaceId } = useWorkspaceStore();
-  const { pomodoro, stats, tickPomodoro, startPomodoro, pausePomodoro, logDistraction } = useProductivityStore();
+  const {
+    pomodoro,
+    stats,
+    blockedSites,
+    pendingSessionReview,
+    reviewSessionOutcome,
+    dismissSessionReview,
+    emergencyExitFocus,
+    tickPomodoro,
+    startPomodoro,
+    pausePomodoro,
+    logDistraction
+  } = useProductivityStore();
   const { profiles, activeProfileId, logout } = useProfileStore();
   const activeProfile = profiles.find((p) => p.id === activeProfileId) || null;
   
@@ -41,6 +56,8 @@ function App() {
   const [forgeOpen, setForgeOpen] = useState(false);
   const [statsOpen, setStatsOpen] = useState(false);
   const [pomodoroOpen, setPomodoroOpen] = useState(false);
+  const [emergencyExitOpen, setEmergencyExitOpen] = useState(false);
+  const [extensionModalOpen, setExtensionModalOpen] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [showIntro, setShowIntro] = useState(false);
   const [tabSwitchAwaySeconds, setTabSwitchAwaySeconds] = useState<number | null>(null);
@@ -61,6 +78,7 @@ function App() {
     setForgeOpen(false);
     setStatsOpen(false);
     setPomodoroOpen(false);
+    setEmergencyExitOpen(false);
     setShowIntro(false);
     setTabSwitchAwaySeconds(null);
     tabLeftAtRef.current = null;
@@ -112,6 +130,28 @@ function App() {
       });
     }
   }, [isFocusLocked]);
+
+  // Site Blocker: sync blockedSites to Chrome extension ONLY while focus is running
+  useEffect(() => {
+    let active = true;
+    const sync = async () => {
+      const ext = await pingExtension();
+      if (!active || !ext.installed) return;
+      if (isFocusLocked && blockedSites && blockedSites.length > 0 && typeof pomodoro.endsAt === 'number') {
+        await syncSiteBlocker({
+          active: true,
+          endsAt: pomodoro.endsAt,
+          domains: blockedSites,
+        });
+      } else {
+        await clearSiteBlocker();
+      }
+    };
+    sync();
+    return () => {
+      active = false;
+    };
+  }, [isFocusLocked, pomodoro.endsAt, blockedSites, activeProfileId]);
 
   // Focus Lock: warn before closing or reloading tab
   useEffect(() => {
@@ -285,13 +325,24 @@ function App() {
 
         {/* Navigation header */}
         <nav className="h-16 w-full bg-[#07070a]/60 backdrop-blur-md border-b border-aether-border/10 px-6 sm:px-12 flex items-center justify-between z-30 sticky top-0">
-          <div className="flex items-center gap-2">
-            <div className="w-8 h-8 rounded-[4px] bg-aether-primary flex items-center justify-center shadow-lg shadow-aether-primary/20">
-              <span className="text-white font-black text-sm tracking-tighter">gZ</span>
+          <div className="flex items-center gap-3">
+            <div className="flex items-center gap-2">
+              <div className="w-8 h-8 rounded-[4px] bg-aether-primary flex items-center justify-center shadow-lg shadow-aether-primary/20">
+                <span className="text-white font-black text-sm tracking-tighter">gZ</span>
+              </div>
+              <span className="font-bold text-sm tracking-wider uppercase text-aether-text font-serif">
+                genZtv
+              </span>
             </div>
-            <span className="font-bold text-sm tracking-wider uppercase text-aether-text font-serif">
-              genZtv
-            </span>
+            <button
+              type="button"
+              onClick={() => setExtensionModalOpen(true)}
+              className="px-2.5 py-1.5 text-xs font-semibold rounded-[4px] bg-white/5 hover:bg-white/10 border border-aether-border/20 text-aether-muted hover:text-aether-text transition-all flex items-center gap-1.5"
+              title="Install or manage the genZtv Browser Extension"
+            >
+              <Puzzle className="w-3.5 h-3.5 text-aether-primary" />
+              <span className="hidden sm:inline">Extension</span>
+            </button>
           </div>
           <div className="flex items-center gap-2">
             <button
@@ -632,6 +683,10 @@ function App() {
             </div>
           </div>
         )}
+
+        {extensionModalOpen && (
+          <ExtensionModal onClose={() => setExtensionModalOpen(false)} />
+        )}
       </div>
     );
   }
@@ -653,6 +708,7 @@ function App() {
       {!isFullscreen && (
         <Header 
           onGoHome={handleGoHome}
+          onOpenExtension={() => setExtensionModalOpen(true)}
           onOpenStats={() => setStatsOpen(true)}
           onOpenPomodoro={() => setPomodoroOpen(true)}
           onOpenForge={() => setForgeOpen(!forgeOpen)}
@@ -685,15 +741,20 @@ function App() {
       {isFullscreen && (
         <div className="fixed bottom-4 right-4 z-50 flex items-center gap-2 pointer-events-auto">
           {isFocusLocked && (
-            <div className="flex items-center gap-2 px-3 py-2 rounded-full bg-black/75 border border-aether-primary/40 text-aether-primary font-mono text-xs font-bold backdrop-blur-sm shadow-lg">
-              <Lock className="w-3.5 h-3.5" />
+            <div className="flex items-center gap-2 px-3 py-2 rounded-full bg-black/75 border border-aether-primary/40 text-aether-primary font-mono text-xs font-bold backdrop-blur-sm shadow-lg max-w-[320px]">
+              <Lock className="w-3.5 h-3.5 flex-shrink-0" />
+              {pomodoro.currentTask && (
+                <span className="font-sans font-medium text-aether-text truncate max-w-[140px]">
+                  {pomodoro.currentTask}
+                </span>
+              )}
               <span>{formatTimer(pomodoro.duration)}</span>
               <button
-                onClick={pausePomodoro}
-                className="p-1 rounded-full hover:bg-white/10 text-aether-text hover:text-aether-primary transition-colors"
-                title="Pause Focus Timer"
+                onClick={() => setEmergencyExitOpen(true)}
+                className="px-2 py-0.5 rounded-full bg-red-500/20 hover:bg-red-500/35 border border-red-500/40 text-red-200 text-[10px] font-sans font-bold transition-colors flex-shrink-0"
+                title="Emergency Exit Focus (requires reason & 30s wait)"
               >
-                <Pause className="w-3 h-3" />
+                Exit
               </button>
             </div>
           )}
@@ -707,6 +768,57 @@ function App() {
               Exit Focus
             </span>
           </button>
+        </div>
+      )}
+
+      {/* Post-Focus Session Task Review Modal */}
+      {pendingSessionReview && (
+        <div className="fixed inset-0 z-[120] bg-black/80 backdrop-blur-md flex items-center justify-center p-4 select-none">
+          <div className="w-full max-w-sm bg-aether-surface border border-aether-primary/40 rounded-xl shadow-2xl p-6 text-center flex flex-col items-center gap-4">
+            <div className="w-12 h-12 rounded-full bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center">
+              <CheckCircle2 className="w-6 h-6 text-emerald-400" />
+            </div>
+            <div className="space-y-1">
+              <h2 className="text-base font-bold text-aether-text">Focus Session Complete!</h2>
+              <p className="text-xs text-aether-muted leading-relaxed">
+                {pendingSessionReview.task ? (
+                  <>How did you do on <strong className="text-aether-text">&ldquo;{pendingSessionReview.task}&rdquo;</strong>?</>
+                ) : (
+                  <>Completed {Math.round(pendingSessionReview.actualSeconds / 60)} min focus block. How did it go?</>
+                )}
+              </p>
+            </div>
+            <div className="grid grid-cols-3 gap-2 w-full">
+              <button
+                type="button"
+                onClick={() => reviewSessionOutcome(pendingSessionReview.id, 'done')}
+                className="py-2.5 px-2 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/30 text-emerald-300 text-xs font-bold flex flex-col items-center gap-1 transition-colors"
+              >
+                <CheckCircle2 className="w-4 h-4" /> Done
+              </button>
+              <button
+                type="button"
+                onClick={() => reviewSessionOutcome(pendingSessionReview.id, 'partly')}
+                className="py-2.5 px-2 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/30 text-amber-300 text-xs font-bold flex flex-col items-center gap-1 transition-colors"
+              >
+                <CircleDot className="w-4 h-4" /> Partly
+              </button>
+              <button
+                type="button"
+                onClick={() => reviewSessionOutcome(pendingSessionReview.id, 'not_done')}
+                className="py-2.5 px-2 rounded-lg bg-red-500/15 hover:bg-red-500/25 border border-red-500/30 text-red-300 text-xs font-bold flex flex-col items-center gap-1 transition-colors"
+              >
+                <XCircle className="w-4 h-4" /> Not done
+              </button>
+            </div>
+            <button
+              type="button"
+              onClick={dismissSessionReview}
+              className="text-[11px] text-aether-muted hover:text-aether-text transition-colors"
+            >
+              Skip review
+            </button>
+          </div>
         </div>
       )}
 
@@ -762,7 +874,7 @@ function App() {
       )}
 
       {/* Focus Lock: "Return to focus" overlay if user exits fullscreen during an active focus session */}
-      {isFocusLocked && !isFullscreen && (
+      {isFocusLocked && !isFullscreen && !emergencyExitOpen && (
         <div className="fixed inset-0 z-[100] bg-black/80 backdrop-blur-md flex items-center justify-center p-4 select-none">
           <div className="w-full max-w-sm bg-aether-surface border border-aether-primary/40 rounded-xl shadow-2xl p-6 text-center flex flex-col items-center gap-4">
             <div className="w-12 h-12 rounded-full bg-aether-primary/15 border border-aether-primary/30 flex items-center justify-center">
@@ -789,10 +901,10 @@ function App() {
                 <Maximize2 className="w-3.5 h-3.5" /> Return to Focus
               </button>
               <button
-                onClick={pausePomodoro}
-                className="py-2.5 px-3 text-xs font-semibold rounded-lg bg-black/30 hover:bg-black/50 border border-aether-border/30 text-aether-text transition-colors flex items-center gap-1.5"
+                onClick={() => setEmergencyExitOpen(true)}
+                className="py-2.5 px-3 text-xs font-semibold rounded-lg bg-red-500/15 hover:bg-red-500/25 border border-red-500/30 text-red-200 transition-colors flex items-center gap-1.5"
               >
-                <Pause className="w-3.5 h-3.5" /> Pause
+                Emergency Exit
               </button>
             </div>
           </div>
@@ -805,7 +917,30 @@ function App() {
       )}
 
       {pomodoroOpen && (
-        <PomodoroOverlay onClose={() => setPomodoroOpen(false)} />
+        <PomodoroOverlay
+          onClose={() => setPomodoroOpen(false)}
+          onRequestEmergencyExit={() => {
+            setPomodoroOpen(false);
+            setEmergencyExitOpen(true);
+          }}
+        />
+      )}
+
+      {emergencyExitOpen && (
+        <EmergencyExitModal
+          onCancel={() => setEmergencyExitOpen(false)}
+          onConfirmExit={(reason) => {
+            emergencyExitFocus(reason);
+            setEmergencyExitOpen(false);
+            if (document.fullscreenElement) {
+              document.exitFullscreen().catch(() => {});
+            }
+          }}
+        />
+      )}
+
+      {extensionModalOpen && (
+        <ExtensionModal onClose={() => setExtensionModalOpen(false)} />
       )}
 
     </div>

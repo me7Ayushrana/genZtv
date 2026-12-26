@@ -229,3 +229,29 @@ export const revokeDomainApproval = async (
   );
   return res || { ok: false, error: 'Extension did not respond.' };
 };
+
+export const syncSiteBlocker = async (payload: {
+  active: boolean;
+  endsAt: number | null;
+  domains: string[];
+}): Promise<boolean> => {
+  const res = await sendToExtension<{ ok?: boolean }>(
+    'GENZTV_EXT_SYNC_BLOCKER',
+    {
+      active: payload.active,
+      endsAt: payload.endsAt,
+      domains: payload.domains.map(normalizeHostDomain).filter(Boolean),
+    },
+    1500
+  );
+  return Boolean(res?.ok);
+};
+
+export const clearSiteBlocker = async (): Promise<boolean> => {
+  const res = await sendToExtension<{ ok?: boolean }>(
+    'GENZTV_EXT_CLEAR_BLOCKER',
+    {},
+    1500
+  );
+  return Boolean(res?.ok);
+};

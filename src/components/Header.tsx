@@ -6,11 +6,12 @@ import { useProfileStore } from '../store/useProfile';
 import { 
   Monitor, LayoutGrid, Share2, Play, Pause, 
   RotateCcw, Sparkles, BarChart2, Check, Edit2, Sun, Moon, Timer,
-  Maximize2, Minimize2, Home, LogOut
+  Maximize2, Minimize2, Home, LogOut, Puzzle
 } from 'lucide-react';
 
 interface HeaderProps {
   onGoHome: () => void;
+  onOpenExtension: () => void;
   onOpenStats: () => void;
   onOpenPomodoro: () => void;
   onOpenForge: () => void;
@@ -20,6 +21,7 @@ interface HeaderProps {
 
 export const Header: React.FC<HeaderProps> = ({ 
   onGoHome,
+  onOpenExtension,
   onOpenStats, 
   onOpenPomodoro, 
   onOpenForge,
@@ -118,6 +120,15 @@ export const Header: React.FC<HeaderProps> = ({
         >
           <Home className="w-3.5 h-3.5" />
           <span className="hidden md:inline">Home</span>
+        </button>
+
+        <button
+          onClick={onOpenExtension}
+          className="px-2.5 py-1.5 rounded bg-black/20 hover:bg-black/30 border border-aether-border/10 text-aether-muted hover:text-aether-text transition-colors flex items-center gap-1.5 text-xs flex-shrink-0"
+          title="genZtv Browser Extension (Site Embeds & Focus Blocker)"
+        >
+          <Puzzle className="w-3.5 h-3.5 text-aether-primary" />
+          <span className="hidden md:inline">Extension</span>
         </button>
 
         <div className="h-6 w-[1px] bg-aether-border/20 hidden sm:block" />

@@ -1,12 +1,13 @@
 {
   "manifest_version": 3,
   "name": "genZtv Frame Helper",
-  "version": "1.0.0",
-  "description": "Lets approved websites load inside genZtv workspace tiles by applying tab-scoped session header rules only on genZtv tabs.",
+  "version": "1.1.0",
+  "description": "Embeds approved sites inside genZtv tiles and blocks distracting sites only while a focus timer is running.",
   "permissions": [
     "declarativeNetRequest",
     "storage",
-    "tabs"
+    "tabs",
+    "alarms"
   ],
   "optional_host_permissions": [
     "https://*/*",

@@ -102,12 +102,32 @@ export interface Bookmark {
   createdAt: number;
 }
 
+export type TaskOutcome = 'done' | 'partly' | 'not_done';
+
+export interface FocusSessionRecord {
+  id: string;
+  task: string; // empty string if skipped
+  plannedSeconds: number;
+  actualSeconds: number;
+  startedAt: number; // epoch ms
+  endedAt: number; // epoch ms
+  localDate: string; // YYYY-MM-DD in local timezone
+  hour: number; // 0-23 local hour
+  distractions: number;
+  outcome?: TaskOutcome;
+  exitedEarly?: boolean;
+  exitReason?: string;
+}
+
 export interface PomodoroState {
   isActive: boolean;
   type: 'focus' | 'shortBreak' | 'longBreak';
   duration: number; // seconds remaining
   totalDuration: number; // seconds configured
   endsAt?: number | null; // epoch ms when the running timer completes
+  currentTask?: string;
+  currentSessionStartedAt?: number | null;
+  currentSessionDistractions?: number;
 }
 
 export interface WatchHistory {
@@ -124,8 +144,12 @@ export interface WatchStats {
   categories: Record<string, number>;
   peakHours: Record<number, number>; // hour (0-23) -> counts
   streak: number;
-  lastWatchedDate: string; // YYYY-MM-DD
+  lastWatchedDate: string; // YYYY-MM-DD (local date)
   distractions?: number; // tab-switch distractions logged during focus sessions
+  dailyFocusGoalMinutes?: number; // target focus minutes per local day (default 60)
+  dailyFocusSeconds?: Record<string, number>; // local YYYY-MM-DD -> focus seconds completed
+  focusStreak?: number; // consecutive local days meeting dailyFocusGoalMinutes
+  lastGoalMetDate?: string; // local YYYY-MM-DD
 }
 
 export interface User {
