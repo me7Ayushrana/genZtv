@@ -11,6 +11,7 @@ import { TheForge } from './components/forge/TheForge';
 import { StatsPanel } from './components/panels/StatsPanel';
 import { PomodoroOverlay } from './components/panels/PomodoroOverlay';
 import { ProfileGate } from './components/panels/ProfileGate';
+import { SafariNoticeBanner } from './components/SafariNoticeBanner';
 import { BackgroundAtmosphere } from './components/canvas/BackgroundAtmosphere';
 import { Minimize2, Maximize2, Layers, ArrowRight, Play, Pause, Lock, AlertTriangle, LogOut, X, MonitorPlay, Image, FileText, Music, Palette, Timer, Globe } from 'lucide-react';
 
@@ -261,13 +262,21 @@ function App() {
 
   // Show Local Profile Gate when logged out
   if (!activeProfileId || !activeProfile) {
-    return <ProfileGate />;
+    return (
+      <div className="min-h-screen w-screen flex flex-col bg-[#07070a]">
+        <SafariNoticeBanner />
+        <div className="flex-1 flex flex-col">
+          <ProfileGate />
+        </div>
+      </div>
+    );
   }
 
   // RENDER LANDING PAGE VIEWPORT
   if (viewMode === 'landing') {
     return (
       <div key={activeProfileId} className="min-h-screen bg-[#07070a] text-aether-text flex flex-col font-sans select-none overflow-y-auto">
+        <SafariNoticeBanner />
         {/* Animated ambient gradient background shapes */}
         <div className="absolute inset-0 overflow-hidden pointer-events-none z-0">
           <div className="absolute top-[-10%] left-[-10%] w-[50%] h-[50%] rounded-full bg-aether-primary/5 blur-[120px] animate-pulse" />
@@ -636,6 +645,7 @@ function App() {
       key={activeProfileId}
       className={`h-screen w-screen flex flex-col overflow-hidden font-sans select-none text-aether-text relative bg-transparent`}
     >
+      <SafariNoticeBanner />
       {/* Play background media globally under full screen layout */}
       <BackgroundAtmosphere />
       

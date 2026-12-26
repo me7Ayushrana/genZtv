@@ -23,6 +23,7 @@ import {
 } from 'lucide-react';
 import { getDomainName, normalizeWebsiteUrl, isKnownEmbedBlockedUrl } from '../../utils/urlHelper';
 import { suppressDistractionFor } from '../../utils/focusSuppress';
+import { isSafariBrowser, getExtensionsPageUrl, RECOMMENDED_BROWSERS } from '../../utils/browserHelper';
 import {
   type ExtensionState,
   getExtensionState,
@@ -47,16 +48,6 @@ const QUICK_EMBED_SITES = [
 ];
 
 const createTabId = () => `wtab-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
-
-const getExtensionsPageUrl = (): string => {
-  if (typeof navigator === 'undefined') return 'chrome://extensions';
-  const ua = navigator.userAgent;
-  if (/Edg\//i.test(ua)) return 'edge://extensions';
-  if ((navigator as unknown as { brave?: unknown }).brave || /Brave/i.test(ua)) {
-    return 'brave://extensions';
-  }
-  return 'chrome://extensions';
-};
 
 export const WebsiteEmbed: React.FC<WebsiteEmbedProps> = ({ tile }) => {
   const { updateTile, updateTileSettings } = useWorkspaceStore();
@@ -1072,6 +1063,32 @@ export const WebsiteEmbed: React.FC<WebsiteEmbedProps> = ({ tile }) => {
                       </button>
 
                       {showExtGuide && (() => {
+                        if (isSafariBrowser()) {
+                          return (
+                            <div className="w-full text-left bg-amber-500/10 border border-amber-500/30 rounded-lg p-3 space-y-2 text-[11px] text-amber-100">
+                              <div className="text-[10px] font-bold uppercase tracking-wider text-amber-300">
+                                Safari isn&apos;t supported for this extension
+                              </div>
+                              <p className="text-amber-100/85 leading-relaxed">
+                                Safari doesn&apos;t support Chrome extensions. Open genZtv in a recommended browser to embed {hostDomain} inside this tile:
+                              </p>
+                              <div className="flex flex-wrap gap-1.5">
+                                {RECOMMENDED_BROWSERS.map((b) => (
+                                  <a
+                                    key={b.name}
+                                    href={b.url}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    onClick={() => suppressDistractionFor(4000)}
+                                    className="px-2.5 py-1 rounded-md bg-white/10 hover:bg-white/20 border border-white/15 text-[10px] font-bold text-white inline-flex items-center gap-1 transition-colors"
+                                  >
+                                    {b.name} <ExternalLink className="w-2.5 h-2.5" />
+                                  </a>
+                                ))}
+                              </div>
+                            </div>
+                          );
+                        }
                         const extPageUrl = getExtensionsPageUrl();
                         return (
                           <div className="w-full text-left bg-black/40 border border-aether-border/25 rounded-lg p-3 space-y-2.5 text-[11px] text-aether-muted">
