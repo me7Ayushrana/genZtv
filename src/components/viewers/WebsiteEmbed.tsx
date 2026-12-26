@@ -48,6 +48,16 @@ const QUICK_EMBED_SITES = [
 
 const createTabId = () => `wtab-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
 
+const getExtensionsPageUrl = (): string => {
+  if (typeof navigator === 'undefined') return 'chrome://extensions';
+  const ua = navigator.userAgent;
+  if (/Edg\//i.test(ua)) return 'edge://extensions';
+  if ((navigator as unknown as { brave?: unknown }).brave || /Brave/i.test(ua)) {
+    return 'brave://extensions';
+  }
+  return 'chrome://extensions';
+};
+
 export const WebsiteEmbed: React.FC<WebsiteEmbedProps> = ({ tile }) => {
   const { updateTile, updateTileSettings } = useWorkspaceStore();
 
@@ -553,9 +563,7 @@ export const WebsiteEmbed: React.FC<WebsiteEmbedProps> = ({ tile }) => {
         const writable = await handle.createWritable();
         await writable.write(blob);
         await writable.close();
-        setDownloadStatus(
-          `Saved "${handle.name || fileName}". Now unzip it in that folder and select the unzipped folder in Step 5.`
-        );
+        setDownloadStatus(`Saved "${handle.name || fileName}" — unzip it first, then follow Step 2.`);
       } else {
         // Fallback for browsers without showSaveFilePicker
         const link = document.createElement('a');
@@ -564,9 +572,7 @@ export const WebsiteEmbed: React.FC<WebsiteEmbedProps> = ({ tile }) => {
         document.body.appendChild(link);
         link.click();
         link.remove();
-        setDownloadStatus(
-          'Download started. Open your Downloads folder, unzip it, and select the unzipped folder in Step 5 (tip: enable "Ask where to save each file" in browser settings).'
-        );
+        setDownloadStatus('Downloaded — unzip the file from Downloads, then follow Step 2.');
       }
     } catch (err: unknown) {
       if (err && typeof err === 'object' && 'name' in err && err.name === 'AbortError') {
@@ -1065,83 +1071,86 @@ export const WebsiteEmbed: React.FC<WebsiteEmbedProps> = ({ tile }) => {
                         )}
                       </button>
 
-                      {showExtGuide && (
-                        <div className="w-full text-left bg-black/40 border border-aether-border/25 rounded-lg p-3.5 space-y-2.5 text-[11px] text-aether-muted leading-relaxed">
-                          <div className="flex items-center justify-between gap-2">
-                            <div className="text-[10px] font-bold uppercase tracking-wider text-aether-primary">
-                              Optional: genZtv Frame Helper
-                            </div>
-                            <button
-                              type="button"
-                              disabled={isDownloadingZip}
-                              onClick={handleDownloadExtensionZip}
-                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-aether-primary text-black text-[10px] font-bold hover:bg-aether-primary-hover disabled:opacity-60 transition-colors flex-shrink-0"
-                            >
-                              {isDownloadingZip ? (
-                                <Loader2 className="w-3 h-3 animate-spin" />
-                              ) : (
-                                <Download className="w-3 h-3" />
-                              )}
-                              Download (.zip)
-                            </button>
-                          </div>
-
-                          {downloadStatus && (
-                            <div
-                              className={`px-2.5 py-2 rounded-md text-[10px] leading-relaxed border ${
-                                downloadStatus.startsWith('Error:')
-                                  ? 'bg-red-500/10 border-red-500/30 text-red-300'
-                                  : 'bg-emerald-500/10 border-emerald-500/30 text-emerald-300'
-                              }`}
-                            >
-                              {downloadStatus}
-                            </div>
-                          )}
-
-                          <ol className="list-decimal list-inside space-y-1.5 text-aether-text/85">
-                            <li>
-                              Click <strong>Download (.zip)</strong> above and choose an easy folder (like <strong>Desktop</strong> or <strong>Documents</strong>) in the Save dialog.
-                            </li>
-                            <li>
-                              <strong>Unzip the file:</strong> on <strong>Windows</strong> right-click → <em>Extract All</em>; on <strong>Mac</strong> double-click <code className="font-mono text-aether-primary">genztv-frame-helper.zip</code>. Do <strong>not</strong> select the <code className="font-mono">.zip</code> file itself later.
-                            </li>
-                            <li className="flex flex-wrap items-center gap-1">
-                              <span>Copy</span>
+                      {showExtGuide && (() => {
+                        const extPageUrl = getExtensionsPageUrl();
+                        return (
+                          <div className="w-full text-left bg-black/40 border border-aether-border/25 rounded-lg p-3 space-y-2.5 text-[11px] text-aether-muted">
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="text-[10px] font-bold uppercase tracking-wider text-aether-primary">
+                                Quick Setup (1 min)
+                              </span>
                               <button
                                 type="button"
-                                onClick={() => {
-                                  navigator.clipboard?.writeText('chrome://extensions').then(() => {
-                                    setCopiedExtUrl(true);
-                                    setTimeout(() => setCopiedExtUrl(false), 1800);
-                                  });
-                                }}
-                                className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-white/10 hover:bg-white/15 font-mono text-[10px] text-aether-text transition-colors"
-                                title="Copy chrome://extensions to clipboard"
+                                disabled={isDownloadingZip}
+                                onClick={handleDownloadExtensionZip}
+                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-aether-primary text-black text-[10px] font-bold hover:bg-aether-primary-hover disabled:opacity-60 transition-colors flex-shrink-0"
                               >
-                                chrome://extensions
-                                {copiedExtUrl ? (
-                                  <Check className="w-2.5 h-2.5 text-emerald-400" />
+                                {isDownloadingZip ? (
+                                  <Loader2 className="w-3 h-3 animate-spin" />
                                 ) : (
-                                  <Copy className="w-2.5 h-2.5" />
+                                  <Download className="w-3 h-3" />
                                 )}
+                                Download (.zip)
                               </button>
-                              <span>and paste it into a new tab (use <code className="font-mono">edge://extensions</code> or <code className="font-mono">brave://extensions</code> if needed).</span>
-                            </li>
-                            <li>
-                              Turn on <strong>Developer mode</strong> (toggle in the top-right corner).
-                            </li>
-                            <li>
-                              Click <strong>Load unpacked</strong> and select the <strong>unzipped folder</strong> (the folder containing <code className="font-mono">manifest.json</code>).
-                            </li>
-                            <li>
-                              Reload this <code className="font-mono">gen-ztv.vercel.app</code> tab, then click <strong>Approve &amp; Embed</strong> for <code className="font-mono">{hostDomain}</code>.
-                            </li>
-                          </ol>
-                          <p className="text-[10px] text-amber-200/80 border-t border-white/10 pt-2">
-                            Only approve domains you trust. Rules apply only inside genZtv tabs and are cleared automatically when the tab closes.
-                          </p>
-                        </div>
-                      )}
+                            </div>
+
+                            {downloadStatus && (
+                              <div
+                                className={`px-2.5 py-1.5 rounded-md text-[10px] border ${
+                                  downloadStatus.startsWith('Error:')
+                                    ? 'bg-red-500/10 border-red-500/30 text-red-300'
+                                    : 'bg-emerald-500/10 border-emerald-500/30 text-emerald-300'
+                                }`}
+                              >
+                                {downloadStatus}
+                              </div>
+                            )}
+
+                            <div className="space-y-1.5 text-aether-text/90">
+                              <div className="flex items-start gap-2">
+                                <span className="w-4 h-4 rounded-full bg-white/10 text-[10px] font-bold flex items-center justify-center flex-shrink-0 mt-0.5">1</span>
+                                <span>Download &amp; <strong>unzip</strong> the file (pick the folder, not the <code className="font-mono text-aether-primary">.zip</code>).</span>
+                              </div>
+                              <div className="flex items-center gap-2">
+                                <span className="w-4 h-4 rounded-full bg-white/10 text-[10px] font-bold flex items-center justify-center flex-shrink-0">2</span>
+                                <div className="flex items-center gap-1.5 flex-wrap">
+                                  <span>Paste in a new tab:</span>
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      navigator.clipboard?.writeText(extPageUrl).then(() => {
+                                        setCopiedExtUrl(true);
+                                        setTimeout(() => setCopiedExtUrl(false), 1800);
+                                      });
+                                    }}
+                                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-white/10 hover:bg-white/20 border border-white/10 font-mono text-[10px] text-white transition-colors"
+                                    title={`Copy ${extPageUrl} (browsers block clicking this link directly)`}
+                                  >
+                                    {extPageUrl}
+                                    {copiedExtUrl ? (
+                                      <Check className="w-2.5 h-2.5 text-emerald-400" />
+                                    ) : (
+                                      <Copy className="w-2.5 h-2.5" />
+                                    )}
+                                  </button>
+                                </div>
+                              </div>
+                              <div className="flex items-start gap-2">
+                                <span className="w-4 h-4 rounded-full bg-white/10 text-[10px] font-bold flex items-center justify-center flex-shrink-0 mt-0.5">3</span>
+                                <span><strong>Developer mode</strong> ON → <strong>Load unpacked</strong> → select unzipped folder.</span>
+                              </div>
+                              <div className="flex items-start gap-2">
+                                <span className="w-4 h-4 rounded-full bg-white/10 text-[10px] font-bold flex items-center justify-center flex-shrink-0 mt-0.5">4</span>
+                                <span>Reload tab → click <strong>Approve &amp; Embed</strong>.</span>
+                              </div>
+                            </div>
+
+                            <p className="text-[10px] text-amber-200/75 border-t border-white/10 pt-1.5">
+                              Browsers block direct <code className="font-mono">{extPageUrl}</code> links — paste it once. Approve trusted domains only.
+                            </p>
+                          </div>
+                        );
+                      })()}
 
                       <button
                         type="button"
