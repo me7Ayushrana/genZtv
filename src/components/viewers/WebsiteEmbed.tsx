@@ -1,5 +1,5 @@
-import React, { useState, useEffect, useRef } from 'react';
-import type { Tile } from '../../types';
+import React, { useState, useEffect, useRef, useMemo } from 'react';
+import type { Tile, WebsiteTab } from '../../types';
 import { useWorkspaceStore } from '../../store/useWorkspace';
 import {
   Globe,
@@ -11,8 +11,12 @@ import {
   Loader2,
   PanelRightOpen,
   ShieldAlert,
+  Plus,
+  Focus,
+  Square,
 } from 'lucide-react';
 import { getDomainName, normalizeWebsiteUrl, isKnownEmbedBlockedUrl } from '../../utils/urlHelper';
+import { suppressDistractionFor } from '../../utils/focusSuppress';
 
 interface WebsiteEmbedProps {
   tile: Tile;
@@ -25,250 +29,643 @@ const QUICK_EMBED_SITES = [
   { label: 'MDN Docs', url: 'https://developer.mozilla.org' },
 ];
 
+const createTabId = () => `wtab-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+
 export const WebsiteEmbed: React.FC<WebsiteEmbedProps> = ({ tile }) => {
-  const { updateTile } = useWorkspaceStore();
-  const [urlInput, setUrlInput] = useState(tile.contentUrl || '');
-  const [isLoaded, setIsLoaded] = useState(!!tile.contentUrl);
-  const [iframeKey, setIframeKey] = useState(0);
-  const [isLoadingFrame, setIsLoadingFrame] = useState(
-    !!tile.contentUrl && !isKnownEmbedBlockedUrl(tile.contentUrl)
-  );
-  const [errorMsg, setErrorMsg] = useState('');
-  const [showBlockedHint, setShowBlockedHint] = useState(false);
+  const { updateTile, updateTileSettings } = useWorkspaceStore();
+
+  // Derive tabs from persisted settings (backward-compatible with legacy single contentUrl)
+  const tabs: WebsiteTab[] = useMemo(() => {
+    if (Array.isArray(tile.settings.websiteTabs)) {
+      return tile.settings.websiteTabs;
+    }
+    if (tile.contentUrl) {
+      return [
+        {
+          id: `legacy-${tile.id}`,
+          url: tile.contentUrl,
+          title: tile.title || getDomainName(tile.contentUrl),
+          mode: 'auto',
+        },
+      ];
+    }
+    return [];
+  }, [tile.settings.websiteTabs, tile.contentUrl, tile.id, tile.title]);
+
+  const activeTab: WebsiteTab | null = useMemo(() => {
+    if (tabs.length === 0) return null;
+    const found = tabs.find((t) => t.id === tile.settings.activeWebsiteTabId);
+    return found || tabs[0];
+  }, [tabs, tile.settings.activeWebsiteTabId]);
+
+  const [isAddingTab, setIsAddingTab] = useState(false);
+  const [urlInput, setUrlInput] = useState(activeTab?.url || '');
+  const [newTabUrlInput, setNewTabUrlInput] = useState('');
   const [isEditingUrl, setIsEditingUrl] = useState(false);
-  const [forceIframe, setForceIframe] = useState(false);
-  const loadTimeoutRef = useRef<number | null>(null);
+  const [errorMsg, setErrorMsg] = useState('');
+  const [reloadKeys, setReloadKeys] = useState<Record<string, number>>({});
+  const [loadingMap, setLoadingMap] = useState<Record<string, boolean>>({});
+  const [hintMap, setHintMap] = useState<Record<string, boolean>>({});
+  const [forceIframeMap, setForceIframeMap] = useState<Record<string, boolean>>({});
+  const [popupOpenMap, setPopupOpenMap] = useState<Record<string, boolean>>({});
+  const [popupBlockedMap, setPopupBlockedMap] = useState<Record<string, boolean>>({});
+  const [popupNoticeMap, setPopupNoticeMap] = useState<Record<string, string>>({});
+  const containerRef = useRef<HTMLDivElement>(null);
+  const popupRefs = useRef<Record<string, Window>>({});
+  const timeoutRefs = useRef<Record<string, number>>({});
 
-  const isKnownBlocked =
-    Boolean(tile.contentUrl) && isKnownEmbedBlockedUrl(tile.contentUrl) && !forceIframe;
-
-  // Sync local state if tile contentUrl changes externally (e.g., workspace switch)
+  // Sync URL bar input when active tab changes
   useEffect(() => {
-    setUrlInput(tile.contentUrl || '');
-    setIsLoaded(!!tile.contentUrl);
-    setForceIframe(false);
-    setShowBlockedHint(false);
-    setIsLoadingFrame(!!tile.contentUrl && !isKnownEmbedBlockedUrl(tile.contentUrl));
+    setUrlInput(activeTab?.url || '');
+    setIsEditingUrl(false);
     setErrorMsg('');
-  }, [tile.id, tile.contentUrl]);
+  }, [activeTab?.id, activeTab?.url]);
 
-  // Clear loading spinner if iframe never fires onLoad (e.g., blocked by X-Frame-Options)
+  // Poll open popup handles so UI updates automatically when a user closes a popup window
   useEffect(() => {
-    if (!isLoaded || !isLoadingFrame || isKnownBlocked) return;
-    if (loadTimeoutRef.current) window.clearTimeout(loadTimeoutRef.current);
-    loadTimeoutRef.current = window.setTimeout(() => {
-      setIsLoadingFrame(false);
-      setShowBlockedHint(true);
-    }, 8000);
-    return () => {
-      if (loadTimeoutRef.current) window.clearTimeout(loadTimeoutRef.current);
-    };
-  }, [isLoaded, isLoadingFrame, isKnownBlocked, iframeKey, tile.contentUrl]);
+    const openIds = Object.keys(popupOpenMap).filter((id) => popupOpenMap[id]);
+    if (openIds.length === 0) return;
 
-  const applyUrl = (raw: string) => {
-    const targetUrl = normalizeWebsiteUrl(raw);
+    const interval = window.setInterval(() => {
+      let changed = false;
+      const updates: Record<string, boolean> = {};
+      for (const id of openIds) {
+        const win = popupRefs.current[id];
+        if (!win) {
+          updates[id] = false;
+          changed = true;
+          continue;
+        }
+        try {
+          if (win.closed) {
+            delete popupRefs.current[id];
+            updates[id] = false;
+            changed = true;
+          }
+        } catch {
+          // Handle severed by COOP
+          delete popupRefs.current[id];
+          updates[id] = false;
+          changed = true;
+        }
+      }
+      if (changed) {
+        setPopupOpenMap((prev) => ({ ...prev, ...updates }));
+      }
+    }, 1000);
+
+    return () => window.clearInterval(interval);
+  }, [popupOpenMap]);
+
+  // Cleanup any pending load timers on unmount
+  useEffect(() => {
+    const timers = timeoutRefs.current;
+    return () => {
+      Object.values(timers).forEach((id) => window.clearTimeout(id));
+    };
+  }, []);
+
+  const persistTabs = (nextTabs: WebsiteTab[], nextActiveId: string | undefined) => {
+    const nextActive = nextTabs.find((t) => t.id === nextActiveId) || nextTabs[0] || null;
+    updateTileSettings(tile.id, {
+      websiteTabs: nextTabs,
+      activeWebsiteTabId: nextActive?.id,
+    });
+    updateTile(tile.id, {
+      contentUrl: nextActive?.url || '',
+      title: nextActive ? nextActive.title : 'Website Embed',
+    });
+  };
+
+  const startLoadTimer = (tabId: string) => {
+    if (timeoutRefs.current[tabId]) {
+      window.clearTimeout(timeoutRefs.current[tabId]);
+    }
+    setLoadingMap((prev) => ({ ...prev, [tabId]: true }));
+    setHintMap((prev) => ({ ...prev, [tabId]: false }));
+    timeoutRefs.current[tabId] = window.setTimeout(() => {
+      setLoadingMap((prev) => ({ ...prev, [tabId]: false }));
+      setHintMap((prev) => ({ ...prev, [tabId]: true }));
+    }, 8000);
+  };
+
+  const handleFrameLoad = (tabId: string) => {
+    if (timeoutRefs.current[tabId]) {
+      window.clearTimeout(timeoutRefs.current[tabId]);
+      delete timeoutRefs.current[tabId];
+    }
+    setLoadingMap((prev) => ({ ...prev, [tabId]: false }));
+  };
+
+  const addNewTab = (rawUrl: string) => {
+    const targetUrl = normalizeWebsiteUrl(rawUrl);
     if (!targetUrl) {
       setErrorMsg('Please enter a valid http/https website URL (e.g. wikipedia.org).');
       return;
     }
 
-    const blocked = isKnownEmbedBlockedUrl(targetUrl);
+    const newTab: WebsiteTab = {
+      id: createTabId(),
+      url: targetUrl,
+      title: getDomainName(targetUrl),
+      mode: 'auto',
+    };
+
+    const nextTabs = [...tabs, newTab];
     setErrorMsg('');
-    setShowBlockedHint(false);
-    setForceIframe(false);
-    setIsLoadingFrame(!blocked);
-    setIsEditingUrl(false);
-    setUrlInput(targetUrl);
-    setIframeKey((prev) => prev + 1);
-    updateTile(tile.id, { contentUrl: targetUrl, title: getDomainName(targetUrl) });
-    setIsLoaded(true);
+    setNewTabUrlInput('');
+    setIsAddingTab(false);
+    setForceIframeMap((prev) => ({ ...prev, [newTab.id]: false }));
+    if (!isKnownEmbedBlockedUrl(targetUrl)) {
+      startLoadTimer(newTab.id);
+    }
+    persistTabs(nextTabs, newTab.id);
   };
 
-  const handleLoadUrl = (e: React.FormEvent) => {
-    e.preventDefault();
-    applyUrl(urlInput);
-  };
+  const updateActiveTabUrl = (rawUrl: string) => {
+    if (!activeTab) {
+      addNewTab(rawUrl);
+      return;
+    }
 
-  const handleOpenPopup = (url: string) => {
-    const width = Math.min(1100, Math.round(window.screen.availWidth * 0.65));
-    const height = Math.min(820, Math.round(window.screen.availHeight * 0.85));
-    const left = Math.max(0, window.screen.availWidth - width - 24);
-    const top = Math.max(0, Math.round((window.screen.availHeight - height) / 2));
-    window.open(
-      url,
-      `genztv-site-${tile.id}`,
-      `popup=yes,width=${width},height=${height},left=${left},top=${top},noopener,noreferrer`
+    const targetUrl = normalizeWebsiteUrl(rawUrl);
+    if (!targetUrl) {
+      setErrorMsg('Please enter a valid http/https website URL (e.g. wikipedia.org).');
+      return;
+    }
+
+    const nextTabs = tabs.map((t) =>
+      t.id === activeTab.id
+        ? { ...t, url: targetUrl, title: getDomainName(targetUrl), mode: 'auto' as const }
+        : t
     );
+
+    setErrorMsg('');
+    setIsEditingUrl(false);
+    setForceIframeMap((prev) => ({ ...prev, [activeTab.id]: false }));
+    setReloadKeys((prev) => ({ ...prev, [activeTab.id]: (prev[activeTab.id] || 0) + 1 }));
+    if (!isKnownEmbedBlockedUrl(targetUrl)) {
+      startLoadTimer(activeTab.id);
+    } else {
+      setLoadingMap((prev) => ({ ...prev, [activeTab.id]: false }));
+      setHintMap((prev) => ({ ...prev, [activeTab.id]: false }));
+    }
+    persistTabs(nextTabs, activeTab.id);
+  };
+
+  const handleSelectTab = (tab: WebsiteTab) => {
+    setIsAddingTab(false);
+    setErrorMsg('');
+    setIsEditingUrl(false);
+    persistTabs(tabs, tab.id);
+  };
+
+  const closePopupForTab = (tabId: string) => {
+    suppressDistractionFor(2500);
+    const win = popupRefs.current[tabId];
+    if (win) {
+      try {
+        if (!win.closed) win.close();
+      } catch {
+        // cross-origin / COOP may block close
+      }
+      delete popupRefs.current[tabId];
+    }
+    setPopupOpenMap((prev) => ({ ...prev, [tabId]: false }));
+    setPopupNoticeMap((prev) => {
+      const next = { ...prev };
+      delete next[tabId];
+      return next;
+    });
+  };
+
+  const focusPopupForTab = (tab: WebsiteTab) => {
+    suppressDistractionFor(4000);
+    const win = popupRefs.current[tab.id];
+    if (!win) {
+      setPopupOpenMap((prev) => ({ ...prev, [tab.id]: false }));
+      handleOpenOverTile(tab);
+      return;
+    }
+    try {
+      if (win.closed) {
+        delete popupRefs.current[tab.id];
+        setPopupOpenMap((prev) => ({ ...prev, [tab.id]: false }));
+        handleOpenOverTile(tab);
+        return;
+      }
+      win.focus();
+    } catch {
+      setPopupNoticeMap((prev) => ({
+        ...prev,
+        [tab.id]: 'This site isolates its popup window (COOP), so Focus/Close may be unavailable.',
+      }));
+    }
+  };
+
+  const handleCloseTab = (tabId: string) => {
+    if (timeoutRefs.current[tabId]) {
+      window.clearTimeout(timeoutRefs.current[tabId]);
+      delete timeoutRefs.current[tabId];
+    }
+    closePopupForTab(tabId);
+
+    const idx = tabs.findIndex((t) => t.id === tabId);
+    const nextTabs = tabs.filter((t) => t.id !== tabId);
+
+    setLoadingMap((prev) => {
+      const next = { ...prev };
+      delete next[tabId];
+      return next;
+    });
+    setHintMap((prev) => {
+      const next = { ...prev };
+      delete next[tabId];
+      return next;
+    });
+    setForceIframeMap((prev) => {
+      const next = { ...prev };
+      delete next[tabId];
+      return next;
+    });
+    setPopupBlockedMap((prev) => {
+      const next = { ...prev };
+      delete next[tabId];
+      return next;
+    });
+
+    if (nextTabs.length === 0) {
+      setIsAddingTab(false);
+      setNewTabUrlInput('');
+      setUrlInput('');
+      persistTabs([], undefined);
+      return;
+    }
+
+    const nextActiveId =
+      activeTab?.id === tabId
+        ? nextTabs[Math.min(idx, nextTabs.length - 1)].id
+        : activeTab?.id;
+    persistTabs(nextTabs, nextActiveId);
   };
 
   const handleReload = () => {
-    setShowBlockedHint(false);
-    if (isKnownBlocked) return;
-    setIsLoadingFrame(true);
-    setIframeKey((prev) => prev + 1);
+    if (!activeTab) return;
+    const isBlocked =
+      isKnownEmbedBlockedUrl(activeTab.url) && !forceIframeMap[activeTab.id];
+    if (isBlocked) return;
+    setReloadKeys((prev) => ({ ...prev, [activeTab.id]: (prev[activeTab.id] || 0) + 1 }));
+    startLoadTimer(activeTab.id);
   };
 
-  const handleFrameLoad = () => {
-    if (loadTimeoutRef.current) window.clearTimeout(loadTimeoutRef.current);
-    setIsLoadingFrame(false);
+  // Opens a popup positioned & sized directly over this WebsiteEmbed tile.
+  // Sets popup.opener = null after checking the window reference (so popup blocking
+  // is detected and Focus/Close controls remain usable when allowed by the site).
+  const handleOpenOverTile = (tab: WebsiteTab) => {
+    suppressDistractionFor(4000);
+    setPopupBlockedMap((prev) => ({ ...prev, [tab.id]: false }));
+    setPopupNoticeMap((prev) => {
+      const next = { ...prev };
+      delete next[tab.id];
+      return next;
+    });
+
+    // Compute tile bounds in screen coordinates
+    const rect = containerRef.current?.getBoundingClientRect();
+    let width = Math.min(1100, Math.round(window.screen.availWidth * 0.65));
+    let height = Math.min(820, Math.round(window.screen.availHeight * 0.85));
+    let left = Math.max(0, window.screen.availWidth - width - 24);
+    let top = Math.max(0, Math.round((window.screen.availHeight - height) / 2));
+
+    if (rect && rect.width > 0 && rect.height > 0) {
+      const chromeHeight = Math.max(0, window.outerHeight - window.innerHeight);
+      const borderX = Math.max(0, Math.round((window.outerWidth - window.innerWidth) / 2));
+      width = Math.max(360, Math.round(rect.width));
+      height = Math.max(300, Math.round(rect.height));
+      left = Math.max(0, Math.round(window.screenX + borderX + rect.left));
+      top = Math.max(0, Math.round(window.screenY + chromeHeight + rect.top));
+    }
+
+    const windowName = `genztvPopup_${tile.id}_${tab.id}`.replace(/[^a-zA-Z0-9_]/g, '_');
+    const features = [
+      'popup=yes',
+      `width=${width}`,
+      `height=${height}`,
+      `left=${left}`,
+      `top=${top}`,
+      'menubar=no',
+      'toolbar=no',
+      'status=no',
+      'resizable=yes',
+      'scrollbars=yes',
+      'location=yes',
+    ].join(',');
+
+    const popup = window.open(tab.url, windowName, features);
+
+    if (!popup) {
+      setPopupBlockedMap((prev) => ({ ...prev, [tab.id]: true }));
+      setPopupOpenMap((prev) => ({ ...prev, [tab.id]: false }));
+      return;
+    }
+
+    try {
+      popup.opener = null;
+    } catch {
+      // ignore if browser restricts assignment
+    }
+
+    popupRefs.current[tab.id] = popup;
+    setPopupOpenMap((prev) => ({ ...prev, [tab.id]: true }));
+
+    // Re-enforce size & position after opening (helps Chrome/Edge/Brave honor popup bounds)
+    try {
+      popup.resizeTo(width, height);
+      popup.moveTo(left, top);
+    } catch {
+      // ignore if browser ignores moveTo/resizeTo on cross-origin or fullscreen
+    }
+
+    // Warn cleanly if browser is in fullscreen (macOS forces popups into tabs in fullscreen)
+    const isBrowserFullscreen =
+      Boolean(document.fullscreenElement) ||
+      (Math.abs(window.outerWidth - window.screen.width) <= 2 &&
+        Math.abs(window.outerHeight - window.screen.height) <= 2);
+    if (isBrowserFullscreen) {
+      setPopupNoticeMap((prev) => ({
+        ...prev,
+        [tab.id]:
+          'If your browser opened a tab instead of a floating window, exit fullscreen — macOS/some browsers force popups into tabs during fullscreen.',
+      }));
+    }
+
+    persistTabs(
+      tabs.map((t) => (t.id === tab.id ? { ...t, mode: 'popup' as const } : t)),
+      tab.id
+    );
+
+    try {
+      popup.focus();
+    } catch {
+      // ignore
+    }
   };
 
-  const resetViewer = () => {
-    if (loadTimeoutRef.current) window.clearTimeout(loadTimeoutRef.current);
-    setErrorMsg('');
-    setShowBlockedHint(false);
-    setIsLoadingFrame(false);
-    setIsEditingUrl(false);
-    setForceIframe(false);
-    updateTile(tile.id, { contentUrl: '' });
-    setIsLoaded(false);
-  };
+  // Initial empty state (or adding a new tab)
+  const renderNewTabView = (showCancel: boolean) => (
+    <div className="w-full h-full flex flex-col items-center justify-center p-6 bg-aether-surface/40 text-center overflow-y-auto">
+      <Globe className="w-8 h-8 text-aether-primary mb-3 stroke-1" />
+      <p className="text-xs font-semibold text-aether-text mb-3">
+        {showCancel ? 'Open a new site tab' : 'Embed a website'}
+      </p>
 
-  if (!isLoaded) {
-    return (
-      <div className="w-full h-full flex flex-col items-center justify-center p-6 bg-aether-surface/40 text-center overflow-y-auto">
-        <Globe className="w-8 h-8 text-aether-primary mb-3 stroke-1" />
-        
-        <form onSubmit={handleLoadUrl} className="w-full max-w-xs flex flex-col gap-2">
-          <input
-            type="text"
-            placeholder="Paste URL (e.g. wikipedia.org, excalidraw.com)..."
-            value={urlInput}
-            onChange={(e) => {
-              setUrlInput(e.target.value);
-              if (errorMsg) setErrorMsg('');
-            }}
-            className="w-full px-3 py-1.5 text-xs rounded bg-black/40 border border-aether-border/30 text-aether-text focus:outline-none focus:border-aether-primary placeholder-aether-muted"
-          />
-          {errorMsg && (
-            <p className="text-[10px] text-red-400 text-left">{errorMsg}</p>
-          )}
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          addNewTab(newTabUrlInput);
+        }}
+        className="w-full max-w-xs flex flex-col gap-2"
+      >
+        <input
+          type="text"
+          placeholder="Paste URL (e.g. wikipedia.org, github.com)..."
+          value={newTabUrlInput}
+          onChange={(e) => {
+            setNewTabUrlInput(e.target.value);
+            if (errorMsg) setErrorMsg('');
+          }}
+          className="w-full px-3 py-1.5 text-xs rounded bg-black/40 border border-aether-border/30 text-aether-text focus:outline-none focus:border-aether-primary placeholder-aether-muted"
+          autoFocus={showCancel}
+        />
+        {errorMsg && (
+          <p className="text-[10px] text-red-400 text-left">{errorMsg}</p>
+        )}
+        <div className="flex gap-2">
           <button
             type="submit"
-            className="w-full py-1.5 text-xs font-semibold rounded bg-aether-primary text-black hover:bg-aether-primary-hover transition-colors"
+            className="flex-1 py-1.5 text-xs font-semibold rounded bg-aether-primary text-black hover:bg-aether-primary-hover transition-colors"
           >
-            Embed Website
+            Open Tab
           </button>
-        </form>
-
-        <div className="mt-3 flex flex-wrap justify-center gap-1.5 max-w-xs">
-          {QUICK_EMBED_SITES.map((site) => (
-            <button
-              key={site.url}
-              type="button"
-              onClick={() => applyUrl(site.url)}
-              className="px-2 py-0.5 text-[10px] rounded bg-white/5 hover:bg-white/10 border border-aether-border/20 text-aether-muted hover:text-aether-text transition-colors"
-            >
-              {site.label}
-            </button>
-          ))}
-        </div>
-
-        <div className="mt-4 max-w-[270px] flex gap-1.5 p-2.5 rounded bg-yellow-500/5 border border-yellow-500/20 text-[10px] text-yellow-500/85 text-left leading-normal">
-          <AlertCircle className="w-4 h-4 flex-shrink-0 mt-0.5" />
-          <span>
-            YouTube, Vimeo, Loom, CodePen, and Spotify links auto-convert to official embeds. Sites like GitHub, Google, ChatGPT, and Notion block iframes via browser security headers — genZtv offers a floating popup window for those.
-          </span>
-        </div>
-      </div>
-    );
-  }
-
-  return (
-    <div className="w-full h-full flex flex-col bg-aether-surface select-none relative">
-      {/* Control / Address Bar */}
-      <div className="px-2 py-1.5 bg-black/30 border-b border-aether-border/10 flex items-center gap-2 text-[10px] text-aether-muted z-10">
-        {isEditingUrl ? (
-          <form onSubmit={handleLoadUrl} className="flex-1 flex items-center gap-1 min-w-0">
-            <input
-              type="text"
-              value={urlInput}
-              onChange={(e) => {
-                setUrlInput(e.target.value);
-                if (errorMsg) setErrorMsg('');
-              }}
-              onKeyDown={(e) => {
-                if (e.key === 'Escape') {
-                  setUrlInput(tile.contentUrl || '');
-                  setErrorMsg('');
-                  setIsEditingUrl(false);
-                }
-              }}
-              placeholder="https://example.com"
-              className="flex-1 min-w-0 px-2 py-0.5 text-[11px] rounded bg-black/50 border border-aether-primary/50 text-aether-text focus:outline-none focus:border-aether-primary"
-              autoFocus
-            />
-            <button
-              type="submit"
-              className="p-1 rounded bg-aether-primary text-black hover:bg-aether-primary-hover transition-colors flex-shrink-0"
-              title="Go"
-            >
-              <ArrowRight className="w-3 h-3" />
-            </button>
+          {showCancel && (
             <button
               type="button"
               onClick={() => {
-                setUrlInput(tile.contentUrl || '');
+                setIsAddingTab(false);
+                setNewTabUrlInput('');
                 setErrorMsg('');
-                setIsEditingUrl(false);
               }}
-              className="p-1 rounded hover:bg-white/10 hover:text-aether-text transition-colors flex-shrink-0"
-              title="Cancel"
+              className="px-3 py-1.5 text-xs font-medium rounded bg-white/5 hover:bg-white/10 border border-aether-border/20 text-aether-muted hover:text-aether-text transition-colors"
             >
-              <X className="w-3 h-3" />
-            </button>
-          </form>
-        ) : (
-          <button
-            type="button"
-            onClick={() => setIsEditingUrl(true)}
-            className="flex-1 min-w-0 text-left px-2 py-0.5 rounded bg-black/25 hover:bg-black/40 border border-transparent hover:border-aether-border/20 text-aether-text/80 truncate transition-colors"
-            title={`${tile.contentUrl} — click to edit URL`}
-          >
-            {tile.contentUrl}
-          </button>
-        )}
-
-        <div className="flex items-center gap-1 flex-shrink-0">
-          {!isKnownBlocked && (
-            <button
-              onClick={handleReload}
-              className="flex items-center gap-1 hover:text-aether-primary transition-colors py-0.5 px-1.5 rounded hover:bg-white/5"
-              title="Reload Embed"
-            >
-              <RefreshCw className={`w-3 h-3 ${isLoadingFrame ? 'animate-spin' : ''}`} />
+              Cancel
             </button>
           )}
-          <button
-            type="button"
-            onClick={() => handleOpenPopup(tile.contentUrl)}
-            className="flex items-center gap-1 hover:text-aether-primary transition-colors py-0.5 px-1.5 rounded hover:bg-white/5"
-            title="Open in floating popup window"
-          >
-            <PanelRightOpen className="w-3 h-3" />
-          </button>
-          <a
-            href={tile.contentUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="flex items-center gap-1 hover:text-aether-primary transition-colors py-0.5 px-1.5 rounded hover:bg-white/5"
-            title="Open website in new tab"
-          >
-            <ExternalLink className="w-3 h-3" />
-          </a>
-          <button
-            onClick={resetViewer}
-            className="hover:text-aether-primary transition-colors py-0.5 px-1.5 rounded hover:bg-white/5"
-            title="Clear URL"
-          >
-            Replace
-          </button>
         </div>
+      </form>
+
+      <div className="mt-3 flex flex-wrap justify-center gap-1.5 max-w-xs">
+        {QUICK_EMBED_SITES.map((site) => (
+          <button
+            key={site.url}
+            type="button"
+            onClick={() => addNewTab(site.url)}
+            className="px-2 py-0.5 text-[10px] rounded bg-white/5 hover:bg-white/10 border border-aether-border/20 text-aether-muted hover:text-aether-text transition-colors"
+          >
+            {site.label}
+          </button>
+        ))}
       </div>
 
+      <div className="mt-4 max-w-[270px] flex gap-1.5 p-2.5 rounded bg-yellow-500/5 border border-yellow-500/20 text-[10px] text-yellow-500/85 text-left leading-normal">
+        <AlertCircle className="w-4 h-4 flex-shrink-0 mt-0.5" />
+        <span>
+          YouTube, Vimeo, Loom, CodePen, and Spotify links auto-convert to official embeds. Blocked sites (GitHub, Google, ChatGPT, Notion) offer an instant floating window or extension support.
+        </span>
+      </div>
+    </div>
+  );
+
+  if (tabs.length === 0) {
+    return renderNewTabView(false);
+  }
+
+  const activeIsKnownBlocked =
+    Boolean(activeTab) &&
+    isKnownEmbedBlockedUrl(activeTab!.url) &&
+    !forceIframeMap[activeTab!.id];
+
+  return (
+    <div
+      ref={containerRef}
+      className="w-full h-full flex flex-col bg-aether-surface select-none relative overflow-hidden"
+    >
+      {/* Inner Site Tabs Bar */}
+      <div className="h-8 flex-shrink-0 px-1.5 bg-black/50 border-b border-aether-border/15 flex items-center gap-1 overflow-x-auto scrollbar-thin">
+        {tabs.map((tab) => {
+          const isSelected = !isAddingTab && activeTab?.id === tab.id;
+          const hasOpenPopup = !!popupOpenMap[tab.id];
+          return (
+            <div
+              key={tab.id}
+              role="tab"
+              aria-selected={isSelected}
+              onClick={() => handleSelectTab(tab)}
+              title={hasOpenPopup ? `${tab.url} (popup open)` : tab.url}
+              className={`group flex items-center gap-1.5 pl-2 pr-1 py-1 rounded text-[10px] cursor-pointer transition-all flex-shrink-0 max-w-[170px] border ${
+                isSelected
+                  ? 'bg-aether-primary/20 border-aether-primary/40 text-aether-primary font-semibold'
+                  : 'bg-white/5 border-transparent text-aether-muted hover:text-aether-text hover:bg-white/10'
+              }`}
+            >
+              {hasOpenPopup ? (
+                <PanelRightOpen className="w-3 h-3 flex-shrink-0 text-amber-400" />
+              ) : (
+                <Globe className="w-3 h-3 flex-shrink-0" />
+              )}
+              <span className="truncate">{tab.title}</span>
+              {hasOpenPopup && (
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    focusPopupForTab(tab);
+                  }}
+                  title="Focus popup window"
+                  className="p-0.5 rounded hover:bg-white/15 text-amber-400 flex-shrink-0"
+                >
+                  <Focus className="w-2.5 h-2.5" />
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  handleCloseTab(tab.id);
+                }}
+                title={`Close ${tab.title}`}
+                className="p-0.5 rounded hover:bg-white/15 hover:text-red-400 transition-colors flex-shrink-0"
+              >
+                <X className="w-2.5 h-2.5" />
+              </button>
+            </div>
+          );
+        })}
+
+        <button
+          type="button"
+          onClick={() => {
+            setIsAddingTab(true);
+            setNewTabUrlInput('');
+            setErrorMsg('');
+          }}
+          title="Open a new site tab"
+          className={`p-1 rounded flex-shrink-0 transition-colors ${
+            isAddingTab
+              ? 'bg-aether-primary text-black'
+              : 'text-aether-muted hover:text-aether-primary hover:bg-white/10'
+          }`}
+        >
+          <Plus className="w-3.5 h-3.5" />
+        </button>
+      </div>
+
+      {/* Address Bar (hidden while adding a brand new tab) */}
+      {!isAddingTab && activeTab && (
+        <div className="px-2 py-1.5 bg-black/30 border-b border-aether-border/10 flex items-center gap-2 text-[10px] text-aether-muted z-10 flex-shrink-0">
+          {isEditingUrl ? (
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                updateActiveTabUrl(urlInput);
+              }}
+              className="flex-1 flex items-center gap-1 min-w-0"
+            >
+              <input
+                type="text"
+                value={urlInput}
+                onChange={(e) => {
+                  setUrlInput(e.target.value);
+                  if (errorMsg) setErrorMsg('');
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === 'Escape') {
+                    setUrlInput(activeTab.url);
+                    setErrorMsg('');
+                    setIsEditingUrl(false);
+                  }
+                }}
+                placeholder="https://example.com"
+                className="flex-1 min-w-0 px-2 py-0.5 text-[11px] rounded bg-black/50 border border-aether-primary/50 text-aether-text focus:outline-none focus:border-aether-primary"
+                autoFocus
+              />
+              <button
+                type="submit"
+                className="p-1 rounded bg-aether-primary text-black hover:bg-aether-primary-hover transition-colors flex-shrink-0"
+                title="Go"
+              >
+                <ArrowRight className="w-3 h-3" />
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setUrlInput(activeTab.url);
+                  setErrorMsg('');
+                  setIsEditingUrl(false);
+                }}
+                className="p-1 rounded hover:bg-white/10 hover:text-aether-text transition-colors flex-shrink-0"
+                title="Cancel"
+              >
+                <X className="w-3 h-3" />
+              </button>
+            </form>
+          ) : (
+            <button
+              type="button"
+              onClick={() => setIsEditingUrl(true)}
+              className="flex-1 min-w-0 text-left px-2 py-0.5 rounded bg-black/25 hover:bg-black/40 border border-transparent hover:border-aether-border/20 text-aether-text/80 truncate transition-colors"
+              title={`${activeTab.url} — click to edit URL`}
+            >
+              {activeTab.url}
+            </button>
+          )}
+
+          <div className="flex items-center gap-1 flex-shrink-0">
+            {!activeIsKnownBlocked && (
+              <button
+                onClick={handleReload}
+                className="flex items-center gap-1 hover:text-aether-primary transition-colors py-0.5 px-1.5 rounded hover:bg-white/5"
+                title="Reload tab"
+              >
+                <RefreshCw
+                  className={`w-3 h-3 ${loadingMap[activeTab.id] ? 'animate-spin' : ''}`}
+                />
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => handleOpenOverTile(activeTab)}
+              className="flex items-center gap-1 hover:text-aether-primary transition-colors py-0.5 px-1.5 rounded hover:bg-white/5"
+              title="Open over tile in popup window"
+            >
+              <PanelRightOpen className="w-3 h-3" />
+            </button>
+            <a
+              href={activeTab.url}
+              target="_blank"
+              rel="noopener noreferrer"
+              onClick={() => suppressDistractionFor(4000)}
+              className="flex items-center gap-1 hover:text-aether-primary transition-colors py-0.5 px-1.5 rounded hover:bg-white/5"
+              title="Open website in new tab"
+            >
+              <ExternalLink className="w-3 h-3" />
+            </a>
+          </div>
+        </div>
+      )}
+
       {/* Validation error strip */}
-      {errorMsg && (
-        <div className="px-3 py-1 bg-red-500/15 border-b border-red-500/25 text-[10px] text-red-300 flex items-center justify-between gap-2">
+      {!isAddingTab && errorMsg && (
+        <div className="px-3 py-1 bg-red-500/15 border-b border-red-500/25 text-[10px] text-red-300 flex items-center justify-between gap-2 flex-shrink-0">
           <span>{errorMsg}</span>
           <button onClick={() => setErrorMsg('')} className="hover:text-white">
             <X className="w-3 h-3" />
@@ -276,102 +673,184 @@ export const WebsiteEmbed: React.FC<WebsiteEmbedProps> = ({ tile }) => {
         </div>
       )}
 
-      {/* Optional hint if iframe timed out / may be blocked */}
-      {showBlockedHint && !isKnownBlocked && (
-        <div className="px-3 py-1.5 bg-yellow-500/10 border-b border-yellow-500/25 text-[10px] text-yellow-200 flex items-center justify-between gap-2">
+      {/* Timeout hint for active iframe tab */}
+      {!isAddingTab && activeTab && hintMap[activeTab.id] && !activeIsKnownBlocked && (
+        <div className="px-3 py-1.5 bg-yellow-500/10 border-b border-yellow-500/25 text-[10px] text-yellow-200 flex items-center justify-between gap-2 flex-shrink-0">
           <span className="truncate">
             Blank or refused to connect? This site likely blocks embedding (`X-Frame-Options` / CSP).
           </span>
           <div className="flex items-center gap-2 flex-shrink-0">
             <button
               type="button"
-              onClick={() => handleOpenPopup(tile.contentUrl)}
-              className="underline font-semibold hover:text-white flex items-center gap-0.5"
+              onClick={() => handleOpenOverTile(activeTab)}
+              className="underline font-semibold hover:text-white"
             >
-              Popup
+              Open over Tile
             </button>
             <a
-              href={tile.contentUrl}
+              href={activeTab.url}
               target="_blank"
               rel="noopener noreferrer"
+              onClick={() => suppressDistractionFor(4000)}
               className="underline font-semibold hover:text-white flex items-center gap-0.5"
             >
               Tab <ExternalLink className="w-2.5 h-2.5" />
             </a>
-            <button onClick={() => setShowBlockedHint(false)} className="hover:text-white">
+            <button
+              onClick={() => setHintMap((prev) => ({ ...prev, [activeTab.id]: false }))}
+              className="hover:text-white"
+            >
               <X className="w-3 h-3" />
             </button>
           </div>
         </div>
       )}
 
-      {/* Known blocked site fallback card vs iframe */}
-      {isKnownBlocked ? (
-        <div className="flex-1 min-h-0 flex flex-col items-center justify-center p-6 text-center bg-black/25 gap-4 overflow-y-auto">
-          <div className="w-12 h-12 rounded-full bg-amber-500/15 border border-amber-500/30 flex items-center justify-center">
-            <ShieldAlert className="w-6 h-6 text-amber-400" />
+      {/* Main Content Area: keep all tabs mounted so switching preserves state */}
+      <div className="flex-1 min-h-0 relative overflow-hidden">
+        {isAddingTab && (
+          <div className="absolute inset-0 z-20 bg-aether-surface">
+            {renderNewTabView(true)}
           </div>
-          <div className="max-w-sm space-y-1.5">
-            <h3 className="text-sm font-bold text-aether-text">
-              {tile.title} blocks iframe embedding
-            </h3>
-            <p className="text-[11px] text-aether-muted leading-relaxed">
-              This website sends browser security headers (<code className="font-mono text-aether-text/80">X-Frame-Options</code> / <code className="font-mono text-aether-text/80">CSP frame-ancestors</code>) that prevent any web app from displaying it inside an iframe.
-            </p>
-          </div>
+        )}
 
-          <div className="flex flex-wrap items-center justify-center gap-2">
-            <button
-              type="button"
-              onClick={() => handleOpenPopup(tile.contentUrl)}
-              className="px-4 py-2 text-xs font-bold rounded-lg bg-aether-primary text-black hover:bg-aether-primary-hover transition-colors flex items-center gap-1.5"
-            >
-              <PanelRightOpen className="w-3.5 h-3.5" /> Open Floating Window
-            </button>
-            <a
-              href={tile.contentUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="px-4 py-2 text-xs font-semibold rounded-lg bg-white/5 hover:bg-white/10 border border-aether-border/30 text-aether-text transition-colors flex items-center gap-1.5"
-            >
-              <ExternalLink className="w-3.5 h-3.5" /> Open in New Tab
-            </a>
-          </div>
+        {tabs.map((tab) => {
+          const isSelected = !isAddingTab && activeTab?.id === tab.id;
+          const isBlocked = isKnownEmbedBlockedUrl(tab.url) && !forceIframeMap[tab.id];
+          const isLoading = !!loadingMap[tab.id];
 
-          <button
-            type="button"
-            onClick={() => {
-              setForceIframe(true);
-              setIsLoadingFrame(true);
-              setShowBlockedHint(false);
-              setIframeKey((prev) => prev + 1);
-            }}
-            className="text-[10px] text-aether-muted underline hover:text-aether-text transition-colors"
-          >
-            Try loading in iframe anyway
-          </button>
-        </div>
-      ) : (
-        <div className="flex-1 min-h-0 relative bg-white">
-          {isLoadingFrame && (
-            <div className="absolute inset-0 flex items-center justify-center bg-aether-surface/80 text-aether-muted text-xs gap-2 z-10 pointer-events-none">
-              <Loader2 className="w-4 h-4 animate-spin text-aether-primary" />
-              <span>Loading {tile.title}...</span>
+          return (
+            <div
+              key={tab.id}
+              className={
+                isSelected
+                  ? 'w-full h-full relative'
+                  : 'invisible pointer-events-none absolute inset-0 overflow-hidden'
+              }
+            >
+              {isBlocked ? (
+                <div className="w-full h-full flex flex-col items-center justify-center p-6 text-center bg-black/25 gap-4 overflow-y-auto">
+                  <div className={`w-12 h-12 rounded-full border flex items-center justify-center ${
+                    popupOpenMap[tab.id]
+                      ? 'bg-emerald-500/15 border-emerald-500/30'
+                      : 'bg-amber-500/15 border-amber-500/30'
+                  }`}>
+                    {popupOpenMap[tab.id] ? (
+                      <PanelRightOpen className="w-6 h-6 text-emerald-400" />
+                    ) : (
+                      <ShieldAlert className="w-6 h-6 text-amber-400" />
+                    )}
+                  </div>
+                  <div className="max-w-sm space-y-1.5">
+                    <h3 className="text-sm font-bold text-aether-text">
+                      {popupOpenMap[tab.id]
+                        ? `${tab.title} is open over this tile`
+                        : `${tab.title} blocks iframe embedding`}
+                    </h3>
+                    <p className="text-[11px] text-aether-muted leading-relaxed">
+                      {popupOpenMap[tab.id] ? (
+                        'Use the controls below to focus or close the popup window. Actions here do not count as focus distractions.'
+                      ) : (
+                        <>
+                          This website sends browser security headers (<code className="font-mono text-aether-text/80">X-Frame-Options</code> / <code className="font-mono text-aether-text/80">CSP frame-ancestors</code>). Open it right over this tile in a popup window — or install the genZtv helper extension to embed approved domains.
+                        </>
+                      )}
+                    </p>
+                  </div>
+
+                  {popupBlockedMap[tab.id] && (
+                    <div className="max-w-sm w-full px-3 py-2 rounded-lg bg-red-500/10 border border-red-500/25 text-[11px] text-red-300">
+                      Popup was blocked by your browser. Allow popups for genZtv or click <strong>Open in New Tab</strong> below.
+                    </div>
+                  )}
+
+                  {popupNoticeMap[tab.id] && (
+                    <div className="max-w-sm w-full px-3 py-2 rounded-lg bg-amber-500/10 border border-amber-500/25 text-[11px] text-amber-200">
+                      {popupNoticeMap[tab.id]}
+                    </div>
+                  )}
+
+                  <div className="flex flex-wrap items-center justify-center gap-2">
+                    {popupOpenMap[tab.id] ? (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => focusPopupForTab(tab)}
+                          className="px-4 py-2 text-xs font-bold rounded-lg bg-aether-primary text-black hover:bg-aether-primary-hover transition-colors flex items-center gap-1.5"
+                        >
+                          <Focus className="w-3.5 h-3.5" /> Focus Window
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => closePopupForTab(tab.id)}
+                          className="px-4 py-2 text-xs font-semibold rounded-lg bg-red-500/15 hover:bg-red-500/25 border border-red-500/30 text-red-300 transition-colors flex items-center gap-1.5"
+                        >
+                          <Square className="w-3 h-3 fill-current" /> Close Window
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleOpenOverTile(tab)}
+                          className="px-3 py-2 text-xs font-semibold rounded-lg bg-white/5 hover:bg-white/10 border border-aether-border/30 text-aether-text transition-colors flex items-center gap-1.5"
+                        >
+                          <PanelRightOpen className="w-3.5 h-3.5" /> Re-align
+                        </button>
+                      </>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => handleOpenOverTile(tab)}
+                        className="px-4 py-2 text-xs font-bold rounded-lg bg-aether-primary text-black hover:bg-aether-primary-hover transition-colors flex items-center gap-1.5"
+                      >
+                        <PanelRightOpen className="w-3.5 h-3.5" /> Open over Tile
+                      </button>
+                    )}
+                    <a
+                      href={tab.url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      onClick={() => suppressDistractionFor(4000)}
+                      className="px-4 py-2 text-xs font-semibold rounded-lg bg-white/5 hover:bg-white/10 border border-aether-border/30 text-aether-text transition-colors flex items-center gap-1.5"
+                    >
+                      <ExternalLink className="w-3.5 h-3.5" /> Open in New Tab
+                    </a>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setForceIframeMap((prev) => ({ ...prev, [tab.id]: true }));
+                      startLoadTimer(tab.id);
+                    }}
+                    className="text-[10px] text-aether-muted underline hover:text-aether-text transition-colors"
+                  >
+                    Try loading in iframe anyway
+                  </button>
+                </div>
+              ) : (
+                <div className="w-full h-full relative bg-white">
+                  {isLoading && (
+                    <div className="absolute inset-0 flex items-center justify-center bg-aether-surface/80 text-aether-muted text-xs gap-2 z-10 pointer-events-none">
+                      <Loader2 className="w-4 h-4 animate-spin text-aether-primary" />
+                      <span>Loading {tab.title}...</span>
+                    </div>
+                  )}
+                  <iframe
+                    key={`${tab.id}-${reloadKeys[tab.id] || 0}`}
+                    src={tab.url}
+                    title={tab.title}
+                    onLoad={() => handleFrameLoad(tab.id)}
+                    className="w-full h-full border-none"
+                    sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox allow-downloads allow-modals allow-presentation"
+                    allow="fullscreen; clipboard-read; clipboard-write; autoplay; encrypted-media; picture-in-picture"
+                    allowFullScreen
+                    referrerPolicy="strict-origin-when-cross-origin"
+                  />
+                </div>
+              )}
             </div>
-          )}
-          <iframe
-            key={`${tile.id}-${iframeKey}`}
-            src={tile.contentUrl}
-            title={tile.title}
-            onLoad={handleFrameLoad}
-            className="w-full h-full border-none"
-            sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox allow-downloads allow-modals allow-presentation"
-            allow="fullscreen; clipboard-read; clipboard-write; autoplay; encrypted-media; picture-in-picture"
-            allowFullScreen
-            referrerPolicy="strict-origin-when-cross-origin"
-          />
-        </div>
-      )}
+          );
+        })}
+      </div>
     </div>
   );
 };

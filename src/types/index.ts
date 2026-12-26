@@ -1,5 +1,12 @@
 export type TileType = 'video' | 'pdf' | 'note' | 'image' | 'website' | 'local_video' | 'local_audio' | 'file';
 
+export interface WebsiteTab {
+  id: string;
+  url: string;
+  title: string;
+  mode?: 'auto' | 'iframe' | 'popup';
+}
+
 export interface Tile {
   id: string;
   type: TileType;
@@ -24,6 +31,8 @@ export interface Tile {
     currentTime?: number;
     files?: Array<{ id: string; name: string; size: number; type: string; uploadDate: string }>;
     activeFileId?: string;
+    websiteTabs?: WebsiteTab[];
+    activeWebsiteTabId?: string;
   };
 }
 

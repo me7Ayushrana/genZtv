@@ -3,6 +3,7 @@ import { useWorkspaceStore } from './store/useWorkspace';
 import { useProductivityStore } from './store/useProductivity';
 import { useProfileStore } from './store/useProfile';
 import { getProfileViewMode, setProfileViewMode } from './utils/profileStorage';
+import { isDistractionSuppressed } from './utils/focusSuppress';
 import { Header } from './components/Header';
 import { Sidebar } from './components/Sidebar';
 import { Stage } from './components/canvas/Stage';
@@ -123,9 +124,13 @@ function App() {
   }, [isFocusLocked]);
 
   // Tab-Switch Penalty: pause timer and log a distraction when leaving tab during focus
+  // (skipped when suppressed by intentional WebsiteEmbed popup/extension actions)
   useEffect(() => {
     const handleVisibilityChange = () => {
       if (document.hidden) {
+        if (isDistractionSuppressed()) {
+          return;
+        }
         if (isFocusLockedRef.current && tabLeftAtRef.current === null) {
           tabLeftAtRef.current = Date.now();
           pausePomodoro();
