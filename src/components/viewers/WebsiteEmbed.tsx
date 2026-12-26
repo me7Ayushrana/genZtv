@@ -11,12 +11,24 @@ import {
   Loader2,
   PanelRightOpen,
   ShieldAlert,
+  ShieldCheck,
   Plus,
   Focus,
   Square,
 } from 'lucide-react';
 import { getDomainName, normalizeWebsiteUrl, isKnownEmbedBlockedUrl } from '../../utils/urlHelper';
 import { suppressDistractionFor } from '../../utils/focusSuppress';
+import {
+  type ExtensionState,
+  getExtensionState,
+  subscribeExtensionState,
+  pingExtension,
+  isDomainApproved,
+  ensureDomainRule,
+  requestDomainApproval,
+  revokeDomainApproval,
+  normalizeHostDomain,
+} from '../../utils/extensionBridge';
 
 interface WebsiteEmbedProps {
   tile: Tile;
@@ -70,9 +82,49 @@ export const WebsiteEmbed: React.FC<WebsiteEmbedProps> = ({ tile }) => {
   const [popupOpenMap, setPopupOpenMap] = useState<Record<string, boolean>>({});
   const [popupBlockedMap, setPopupBlockedMap] = useState<Record<string, boolean>>({});
   const [popupNoticeMap, setPopupNoticeMap] = useState<Record<string, string>>({});
+  const [extState, setExtState] = useState<ExtensionState>(() => getExtensionState());
+  const [ruleReadyMap, setRuleReadyMap] = useState<Record<string, boolean>>({});
+  const [extStatusMap, setExtStatusMap] = useState<Record<string, string>>({});
+  const [approvingDomain, setApprovingDomain] = useState<string | null>(null);
   const containerRef = useRef<HTMLDivElement>(null);
   const popupRefs = useRef<Record<string, Window>>({});
   const timeoutRefs = useRef<Record<string, number>>({});
+
+  // Subscribe to and detect the optional genZtv Chrome extension
+  useEffect(() => {
+    const unsubscribe = subscribeExtensionState(setExtState);
+    pingExtension();
+    return unsubscribe;
+  }, []);
+
+  // Automatically activate tab-scoped DNR session rule before loading approved blocked sites in iframe
+  useEffect(() => {
+    if (!extState.installed) return;
+    let cancelled = false;
+
+    for (const tab of tabs) {
+      if (!isKnownEmbedBlockedUrl(tab.url)) continue;
+      if (!isDomainApproved(extState, tab.url)) continue;
+      if (ruleReadyMap[tab.id]) continue;
+
+      ensureDomainRule(tab.url).then((res) => {
+        if (cancelled) return;
+        if (res?.ok && res.approved) {
+          setRuleReadyMap((prev) => ({ ...prev, [tab.id]: true }));
+          startLoadTimer(tab.id);
+        } else if (res?.needsPopupApproval) {
+          setExtStatusMap((prev) => ({
+            ...prev,
+            [tab.id]: `Click the genZtv Frame Helper extension icon in Chrome to approve ${normalizeHostDomain(tab.url)}.`,
+          }));
+        }
+      });
+    }
+
+    return () => {
+      cancelled = true;
+    };
+  }, [extState, tabs, ruleReadyMap]);
 
   // Sync URL bar input when active tab changes
   useEffect(() => {
@@ -411,6 +463,48 @@ export const WebsiteEmbed: React.FC<WebsiteEmbedProps> = ({ tile }) => {
     }
   };
 
+  const handleApproveAndEmbed = async (tab: WebsiteTab) => {
+    suppressDistractionFor(8000);
+    const domain = normalizeHostDomain(tab.url);
+    setApprovingDomain(domain);
+    setExtStatusMap((prev) => {
+      const next = { ...prev };
+      delete next[tab.id];
+      return next;
+    });
+
+    const res = await requestDomainApproval(tab.url);
+    setApprovingDomain(null);
+
+    if (res.ok && res.approved) {
+      setRuleReadyMap((prev) => ({ ...prev, [tab.id]: true }));
+      setReloadKeys((prev) => ({ ...prev, [tab.id]: (prev[tab.id] || 0) + 1 }));
+      startLoadTimer(tab.id);
+      return;
+    }
+
+    setExtStatusMap((prev) => ({
+      ...prev,
+      [tab.id]: res.needsPopupApproval
+        ? `Click the genZtv Frame Helper icon in Chrome toolbar and approve "${domain}".`
+        : res.error || `Could not approve "${domain}".`,
+    }));
+  };
+
+  const handleRevokeDomain = async (tab: WebsiteTab) => {
+    suppressDistractionFor(4000);
+    const res = await revokeDomainApproval(tab.url);
+    if (res.ok) {
+      setRuleReadyMap((prev) => {
+        const next = { ...prev };
+        delete next[tab.id];
+        return next;
+      });
+      setLoadingMap((prev) => ({ ...prev, [tab.id]: false }));
+      setHintMap((prev) => ({ ...prev, [tab.id]: false }));
+    }
+  };
+
   // Initial empty state (or adding a new tab)
   const renderNewTabView = (showCancel: boolean) => (
     <div className="w-full h-full flex flex-col items-center justify-center p-6 bg-aether-surface/40 text-center overflow-y-auto">
@@ -490,9 +584,15 @@ export const WebsiteEmbed: React.FC<WebsiteEmbedProps> = ({ tile }) => {
   }
 
   const activeIsKnownBlocked =
+    Boolean(activeTab) && isKnownEmbedBlockedUrl(activeTab!.url);
+  const activeIsApprovedByExt =
+    Boolean(activeTab) && isDomainApproved(extState, activeTab!.url);
+  const activeShouldUseIframe =
     Boolean(activeTab) &&
-    isKnownEmbedBlockedUrl(activeTab!.url) &&
-    !forceIframeMap[activeTab!.id];
+    (!activeIsKnownBlocked ||
+      Boolean(forceIframeMap[activeTab!.id]) ||
+      (activeIsApprovedByExt && Boolean(ruleReadyMap[activeTab!.id])));
+  const activeShowBlockedCard = Boolean(activeTab) && !activeShouldUseIframe;
 
   return (
     <div
@@ -630,7 +730,17 @@ export const WebsiteEmbed: React.FC<WebsiteEmbedProps> = ({ tile }) => {
           )}
 
           <div className="flex items-center gap-1 flex-shrink-0">
-            {!activeIsKnownBlocked && (
+            {activeIsKnownBlocked && activeIsApprovedByExt && (
+              <button
+                type="button"
+                onClick={() => handleRevokeDomain(activeTab)}
+                className="flex items-center gap-1 text-emerald-400 hover:text-amber-300 transition-colors py-0.5 px-1.5 rounded hover:bg-white/5"
+                title={`Extension rule active for ${normalizeHostDomain(activeTab.url)} (click to revoke)`}
+              >
+                <ShieldCheck className="w-3 h-3" />
+              </button>
+            )}
+            {!activeShowBlockedCard && (
               <button
                 onClick={handleReload}
                 className="flex items-center gap-1 hover:text-aether-primary transition-colors py-0.5 px-1.5 rounded hover:bg-white/5"
@@ -673,11 +783,11 @@ export const WebsiteEmbed: React.FC<WebsiteEmbedProps> = ({ tile }) => {
         </div>
       )}
 
-      {/* Timeout hint for active iframe tab */}
-      {!isAddingTab && activeTab && hintMap[activeTab.id] && !activeIsKnownBlocked && (
+      {/* Timeout / login fallback hint for active iframe tab */}
+      {!isAddingTab && activeTab && hintMap[activeTab.id] && activeShouldUseIframe && (
         <div className="px-3 py-1.5 bg-yellow-500/10 border-b border-yellow-500/25 text-[10px] text-yellow-200 flex items-center justify-between gap-2 flex-shrink-0">
           <span className="truncate">
-            Blank or refused to connect? This site likely blocks embedding (`X-Frame-Options` / CSP).
+            Still blank or cannot log in? Open over this tile or in a new tab.
           </span>
           <div className="flex items-center gap-2 flex-shrink-0">
             <button
@@ -716,8 +826,16 @@ export const WebsiteEmbed: React.FC<WebsiteEmbedProps> = ({ tile }) => {
 
         {tabs.map((tab) => {
           const isSelected = !isAddingTab && activeTab?.id === tab.id;
-          const isBlocked = isKnownEmbedBlockedUrl(tab.url) && !forceIframeMap[tab.id];
-          const isLoading = !!loadingMap[tab.id];
+          const isKnownBlockedTab = isKnownEmbedBlockedUrl(tab.url);
+          const isApprovedByExt = isDomainApproved(extState, tab.url);
+          const isPreparingExtRule =
+            isKnownBlockedTab && isApprovedByExt && !ruleReadyMap[tab.id];
+          const isBlocked =
+            isKnownBlockedTab &&
+            !forceIframeMap[tab.id] &&
+            !(isApprovedByExt && ruleReadyMap[tab.id]);
+          const isLoading = !!loadingMap[tab.id] || isPreparingExtRule;
+          const hostDomain = normalizeHostDomain(tab.url);
 
           return (
             <div
@@ -733,10 +851,14 @@ export const WebsiteEmbed: React.FC<WebsiteEmbedProps> = ({ tile }) => {
                   <div className={`w-12 h-12 rounded-full border flex items-center justify-center ${
                     popupOpenMap[tab.id]
                       ? 'bg-emerald-500/15 border-emerald-500/30'
+                      : extState.installed
+                      ? 'bg-aether-primary/15 border-aether-primary/30'
                       : 'bg-amber-500/15 border-amber-500/30'
                   }`}>
                     {popupOpenMap[tab.id] ? (
                       <PanelRightOpen className="w-6 h-6 text-emerald-400" />
+                    ) : extState.installed ? (
+                      <ShieldCheck className="w-6 h-6 text-aether-primary" />
                     ) : (
                       <ShieldAlert className="w-6 h-6 text-amber-400" />
                     )}
@@ -745,18 +867,32 @@ export const WebsiteEmbed: React.FC<WebsiteEmbedProps> = ({ tile }) => {
                     <h3 className="text-sm font-bold text-aether-text">
                       {popupOpenMap[tab.id]
                         ? `${tab.title} is open over this tile`
+                        : isPreparingExtRule
+                        ? `Enabling frame rule for ${hostDomain}...`
+                        : extState.installed
+                        ? `Approve ${hostDomain} to embed inside this tile`
                         : `${tab.title} blocks iframe embedding`}
                     </h3>
                     <p className="text-[11px] text-aether-muted leading-relaxed">
                       {popupOpenMap[tab.id] ? (
                         'Use the controls below to focus or close the popup window. Actions here do not count as focus distractions.'
+                      ) : extState.installed ? (
+                        <>
+                          <strong>genZtv Frame Helper</strong> is detected. Approving <code className="font-mono text-aether-text/80">{hostDomain}</code> applies a tab-scoped session rule only on genZtv tabs and removes it when the tab closes.
+                        </>
                       ) : (
                         <>
-                          This website sends browser security headers (<code className="font-mono text-aether-text/80">X-Frame-Options</code> / <code className="font-mono text-aether-text/80">CSP frame-ancestors</code>). Open it right over this tile in a popup window — or install the genZtv helper extension to embed approved domains.
+                          This website sends browser security headers (<code className="font-mono text-aether-text/80">X-Frame-Options</code> / <code className="font-mono text-aether-text/80">CSP frame-ancestors</code>). Open it over this tile in a popup window — or install the optional <code className="font-mono text-aether-text/80">/extension</code> helper to embed approved domains.
                         </>
                       )}
                     </p>
                   </div>
+
+                  {extStatusMap[tab.id] && (
+                    <div className="max-w-sm w-full px-3 py-2 rounded-lg bg-amber-500/10 border border-amber-500/25 text-[11px] text-amber-200">
+                      {extStatusMap[tab.id]}
+                    </div>
+                  )}
 
                   {popupBlockedMap[tab.id] && (
                     <div className="max-w-sm w-full px-3 py-2 rounded-lg bg-red-500/10 border border-red-500/25 text-[11px] text-red-300">
@@ -795,6 +931,29 @@ export const WebsiteEmbed: React.FC<WebsiteEmbedProps> = ({ tile }) => {
                           <PanelRightOpen className="w-3.5 h-3.5" /> Re-align
                         </button>
                       </>
+                    ) : extState.installed && !isApprovedByExt ? (
+                      <>
+                        <button
+                          type="button"
+                          disabled={approvingDomain === hostDomain}
+                          onClick={() => handleApproveAndEmbed(tab)}
+                          className="px-4 py-2 text-xs font-bold rounded-lg bg-aether-primary text-black hover:bg-aether-primary-hover disabled:opacity-60 transition-colors flex items-center gap-1.5"
+                        >
+                          {approvingDomain === hostDomain ? (
+                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                          ) : (
+                            <ShieldCheck className="w-3.5 h-3.5" />
+                          )}
+                          Approve &amp; Embed
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleOpenOverTile(tab)}
+                          className="px-3 py-2 text-xs font-semibold rounded-lg bg-white/5 hover:bg-white/10 border border-aether-border/30 text-aether-text transition-colors flex items-center gap-1.5"
+                        >
+                          <PanelRightOpen className="w-3.5 h-3.5" /> Open over Tile
+                        </button>
+                      </>
                     ) : (
                       <button
                         type="button"
@@ -815,16 +974,18 @@ export const WebsiteEmbed: React.FC<WebsiteEmbedProps> = ({ tile }) => {
                     </a>
                   </div>
 
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setForceIframeMap((prev) => ({ ...prev, [tab.id]: true }));
-                      startLoadTimer(tab.id);
-                    }}
-                    className="text-[10px] text-aether-muted underline hover:text-aether-text transition-colors"
-                  >
-                    Try loading in iframe anyway
-                  </button>
+                  {!extState.installed && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setForceIframeMap((prev) => ({ ...prev, [tab.id]: true }));
+                        startLoadTimer(tab.id);
+                      }}
+                      className="text-[10px] text-aether-muted underline hover:text-aether-text transition-colors"
+                    >
+                      Try loading in iframe anyway
+                    </button>
+                  )}
                 </div>
               ) : (
                 <div className="w-full h-full relative bg-white">

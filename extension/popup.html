@@ -1,0 +1,172 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>genZtv Frame Helper</title>
+    <style>
+      * { box-sizing: border-box; }
+      body {
+        margin: 0;
+        width: 310px;
+        background: #0c0c12;
+        color: #f4f4f5;
+        font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+        font-size: 12px;
+      }
+      .header {
+        padding: 12px 14px;
+        border-bottom: 1px solid #242430;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+      }
+      .brand {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        font-weight: 700;
+        letter-spacing: 0.03em;
+      }
+      .badge {
+        width: 22px;
+        height: 22px;
+        border-radius: 5px;
+        background: #e50914;
+        color: #fff;
+        font-size: 10px;
+        font-weight: 900;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+      }
+      .meta {
+        font-size: 10px;
+        color: #9ca3af;
+        font-family: ui-monospace, SFMono-Regular, monospace;
+      }
+      .section {
+        padding: 12px 14px;
+        border-bottom: 1px solid #1d1d27;
+      }
+      label {
+        display: block;
+        font-size: 10px;
+        font-weight: 700;
+        text-transform: uppercase;
+        letter-spacing: 0.06em;
+        color: #9ca3af;
+        margin-bottom: 6px;
+      }
+      form {
+        display: flex;
+        gap: 6px;
+      }
+      input {
+        flex: 1;
+        min-width: 0;
+        background: #161620;
+        border: 1px solid #2c2c3a;
+        border-radius: 6px;
+        padding: 6px 8px;
+        color: #fff;
+        font-size: 12px;
+        outline: none;
+      }
+      input:focus {
+        border-color: #e50914;
+      }
+      button {
+        border: none;
+        border-radius: 6px;
+        padding: 6px 10px;
+        font-size: 11px;
+        font-weight: 700;
+        cursor: pointer;
+      }
+      .btn-primary {
+        background: #e50914;
+        color: #fff;
+      }
+      .btn-primary:hover {
+        filter: brightness(1.1);
+      }
+      .btn-revoke {
+        background: rgba(239, 68, 68, 0.14);
+        color: #fca5a5;
+        border: 1px solid rgba(239, 68, 68, 0.3);
+        padding: 3px 7px;
+        font-size: 10px;
+      }
+      .btn-revoke:hover {
+        background: rgba(239, 68, 68, 0.25);
+      }
+      .list {
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+        max-height: 180px;
+        overflow-y: auto;
+      }
+      .item {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        background: #14141d;
+        border: 1px solid #232330;
+        border-radius: 6px;
+        padding: 6px 8px;
+      }
+      .empty {
+        color: #71717a;
+        font-size: 11px;
+        font-style: italic;
+      }
+      .status {
+        margin-top: 8px;
+        font-size: 11px;
+        min-height: 14px;
+      }
+      .status.ok { color: #34d399; }
+      .status.err { color: #f87171; }
+      .footer {
+        padding: 10px 14px;
+        font-size: 10px;
+        color: #9ca3af;
+        line-height: 1.4;
+        background: #09090e;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="header">
+      <div class="brand">
+        <span class="badge">gZ</span>
+        <span>Frame Helper</span>
+      </div>
+      <span id="ruleCount" class="meta">0 active rules</span>
+    </div>
+
+    <div class="section">
+      <label for="domainInput">Approve Domain for genZtv Tabs</label>
+      <form id="approveForm">
+        <input id="domainInput" type="text" placeholder="e.g. github.com" autocomplete="off" />
+        <button type="submit" class="btn-primary">Approve</button>
+      </form>
+      <div id="statusMsg" class="status"></div>
+    </div>
+
+    <div class="section">
+      <label>Approved Domains</label>
+      <div id="domainsList" class="list">
+        <span class="empty">No domains approved yet.</span>
+      </div>
+    </div>
+
+    <div class="footer">
+      Session rules apply only to <strong>sub_frame</strong> requests inside genZtv tabs and are automatically removed when those tabs close.
+    </div>
+
+    <script src="popup.js"></script>
+  </body>
+</html>
