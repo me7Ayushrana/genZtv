@@ -40,7 +40,7 @@ export const BackgroundAtmosphere: React.FC = () => {
   const bgSettings = activeWS?.bgSettings || {
     type: 'video' as const,
     imageUrl: '',
-    videoId: 'AERHuUExvcw',
+    videoId: '9vntypeV5QU',
     videoVolume: 0,
     musicId: '',
     musicVolume: 50,

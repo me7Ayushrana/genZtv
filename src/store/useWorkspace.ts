@@ -45,7 +45,7 @@ interface WorkspaceState {
 const defaultBgSettings: BackgroundSettings = {
   type: 'video',
   imageUrl: '',
-  videoId: 'AERHuUExvcw',
+  videoId: '9vntypeV5QU',
   videoVolume: 0,
   musicId: '',
   musicVolume: 50,
@@ -492,13 +492,17 @@ export const useWorkspaceStore = create<WorkspaceState>()(
     {
       name: 'aetherdeck-workspace-storage',
       storage: createProfileScopedStorage('workspace-storage'),
-      version: 8,
+      version: 9,
       migrate: (persistedState: any, fromVersion: number) => {
         // Migration for v6 and below
         if (fromVersion < 7 && persistedState?.workspaces) {
           persistedState.workspaces = persistedState.workspaces.map((ws: any) => {
             const existing = ws.bgSettings || {};
-            const hadCustomVideo = existing.videoId && existing.videoId.trim().length > 0 && existing.videoId !== 'AERHuUExvcw';
+            const hadCustomVideo =
+              existing.videoId &&
+              existing.videoId.trim().length > 0 &&
+              existing.videoId !== 'AERHuUExvcw' &&
+              existing.videoId !== '9vntypeV5QU';
             return {
               ...ws,
               bgSettings: {
@@ -506,7 +510,7 @@ export const useWorkspaceStore = create<WorkspaceState>()(
                 ...existing,
                 // Always force video mode unless user had explicitly set a custom video
                 type: hadCustomVideo ? (existing.type || 'video') : 'video',
-                videoId: hadCustomVideo ? existing.videoId : 'AERHuUExvcw',
+                videoId: hadCustomVideo ? existing.videoId : '9vntypeV5QU',
                 // playArea kept for type compat but the area guard is removed
                 playArea: 'stage',
               }
@@ -521,6 +525,24 @@ export const useWorkspaceStore = create<WorkspaceState>()(
               bgSettings: {
                 ...defaultBgSettings,
                 ...(ws.bgSettings || {})
+              }
+            };
+          });
+        }
+        // Migration for v8 and below: switch old default video ID to new default while preserving custom videos
+        if (fromVersion < 9 && persistedState?.workspaces) {
+          persistedState.workspaces = persistedState.workspaces.map((ws: any) => {
+            const existing = ws.bgSettings || {};
+            const isOldDefault =
+              !existing.videoId ||
+              existing.videoId.trim() === '' ||
+              existing.videoId === 'AERHuUExvcw';
+            return {
+              ...ws,
+              bgSettings: {
+                ...defaultBgSettings,
+                ...existing,
+                videoId: isOldDefault ? '9vntypeV5QU' : existing.videoId,
               }
             };
           });
