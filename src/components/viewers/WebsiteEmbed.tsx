@@ -19,6 +19,7 @@ import {
   ChevronUp,
   Copy,
   Check,
+  Download,
 } from 'lucide-react';
 import { getDomainName, normalizeWebsiteUrl, isKnownEmbedBlockedUrl } from '../../utils/urlHelper';
 import { suppressDistractionFor } from '../../utils/focusSuppress';
@@ -998,22 +999,23 @@ export const WebsiteEmbed: React.FC<WebsiteEmbedProps> = ({ tile }) => {
 
                       {showExtGuide && (
                         <div className="w-full text-left bg-black/40 border border-aether-border/25 rounded-lg p-3.5 space-y-2.5 text-[11px] text-aether-muted leading-relaxed">
-                          <div className="text-[10px] font-bold uppercase tracking-wider text-aether-primary">
-                            Optional: Load genZtv Frame Helper (Chrome / Edge / Brave)
+                          <div className="flex items-center justify-between gap-2">
+                            <div className="text-[10px] font-bold uppercase tracking-wider text-aether-primary">
+                              Optional: genZtv Frame Helper
+                            </div>
+                            <a
+                              href="/downloads/genztv-frame-helper.zip"
+                              download="genztv-frame-helper.zip"
+                              onClick={() => suppressDistractionFor(4000)}
+                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-aether-primary text-black text-[10px] font-bold hover:bg-aether-primary-hover transition-colors flex-shrink-0"
+                            >
+                              <Download className="w-3 h-3" /> Download (.zip)
+                            </a>
                           </div>
                           <ol className="list-decimal list-inside space-y-1.5 text-aether-text/85">
                             <li>
-                              Get the <code className="font-mono text-aether-primary">extension/</code> folder from{' '}
-                              <a
-                                href="https://github.com/me7Ayushrana/genZtv/tree/main/extension"
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                onClick={() => suppressDistractionFor(4000)}
-                                className="underline text-aether-primary hover:text-white"
-                              >
-                                GitHub
-                              </a>
-                              .
+                              Download and unzip{' '}
+                              <code className="font-mono text-aether-primary">genztv-frame-helper.zip</code>.
                             </li>
                             <li className="flex flex-wrap items-center gap-1">
                               <span>Open</span>
@@ -1038,7 +1040,7 @@ export const WebsiteEmbed: React.FC<WebsiteEmbedProps> = ({ tile }) => {
                               <span>in a new tab.</span>
                             </li>
                             <li>Enable <strong>Developer mode</strong> (top-right toggle).</li>
-                            <li>Click <strong>Load unpacked</strong> and select the <code className="font-mono">extension</code> folder.</li>
+                            <li>Click <strong>Load unpacked</strong> and select the unzipped folder.</li>
                             <li>Reload this genZtv tab and click <strong>Approve &amp; Embed</strong> for <code className="font-mono">{hostDomain}</code>.</li>
                           </ol>
                           <p className="text-[10px] text-amber-200/80 border-t border-white/10 pt-2">
