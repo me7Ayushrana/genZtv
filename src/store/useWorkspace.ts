@@ -425,7 +425,7 @@ export const useWorkspaceStore = create<WorkspaceState>()(
           const wsId = `import-${Date.now()}`;
           const newWS: Workspace = {
             id: wsId,
-            name: `🔗 Shared: ${payload.name || 'Workspace'}`,
+            name: `Shared: ${payload.name || 'Workspace'}`,
             layoutMode: payload.layoutMode || 'freeform',
             presetType: payload.presetType || '1x2',
             themeId: 'neon-dark',

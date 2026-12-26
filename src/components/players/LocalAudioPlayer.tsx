@@ -126,7 +126,7 @@ export const LocalAudioPlayer: React.FC<LocalAudioPlayerProps> = ({ tile }) => {
         <div className="w-full flex items-center gap-2">
           <button
             onClick={togglePlay}
-            className="p-2 rounded-full bg-aether-primary text-black hover:scale-105 transition-transform"
+            className="p-2 rounded-full bg-aether-primary text-white hover:scale-105 transition-transform"
           >
             {isPlaying ? <Pause className="w-3.5 h-3.5 fill-current" /> : <Play className="w-3.5 h-3.5 fill-current ml-0.5" />}
           </button>

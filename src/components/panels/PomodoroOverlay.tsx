@@ -151,7 +151,7 @@ export const PomodoroOverlay: React.FC<PomodoroOverlayProps> = ({
               onClick={() => setPomodoroType('focus')}
               className={`py-1.5 rounded transition-all font-semibold flex items-center justify-center gap-1 ${
                 pomodoro.type === 'focus'
-                  ? 'bg-aether-primary text-black'
+                  ? 'bg-aether-primary text-white'
                   : 'text-aether-muted hover:text-aether-text'
               }`}
             >
@@ -161,7 +161,7 @@ export const PomodoroOverlay: React.FC<PomodoroOverlayProps> = ({
               onClick={() => setPomodoroType('shortBreak')}
               className={`py-1.5 rounded transition-all font-semibold flex items-center justify-center gap-1 ${
                 pomodoro.type === 'shortBreak'
-                  ? 'bg-aether-primary text-black'
+                  ? 'bg-aether-primary text-white'
                   : 'text-aether-muted hover:text-aether-text'
               }`}
             >
@@ -169,11 +169,11 @@ export const PomodoroOverlay: React.FC<PomodoroOverlayProps> = ({
             </button>
             <button
               onClick={() => setPomodoroType('longBreak')}
-              className={`py-1.5 rounded transition-all font-semibold flex items-center justify-center gap-1 ${
-                pomodoro.type === 'longBreak'
-                  ? 'bg-aether-primary text-black'
-                  : 'text-aether-muted hover:text-aether-text'
-              }`}
+                  className={`py-1.5 rounded transition-all font-medium flex items-center justify-center gap-1 ${
+                    pomodoro.type === 'longBreak'
+                      ? 'bg-aether-primary text-white'
+                      : 'text-aether-muted hover:text-aether-text'
+                  }`}
             >
               <Coffee className="w-3.5 h-3.5" /> Long Break
             </button>
@@ -298,7 +298,7 @@ export const PomodoroOverlay: React.FC<PomodoroOverlayProps> = ({
                 className={`flex-1 py-2 text-xs font-bold rounded-lg transition-colors flex items-center justify-center gap-1.5 shadow-md ${
                   pomodoro.isActive && pomodoro.type === 'focus'
                     ? 'bg-red-500/20 hover:bg-red-500/30 border border-red-500/40 text-red-200'
-                    : 'bg-aether-primary text-black hover:bg-aether-primary-hover'
+                    : 'bg-aether-primary text-white hover:bg-aether-primary-hover'
                 }`}
               >
                 {pomodoro.isActive ? (

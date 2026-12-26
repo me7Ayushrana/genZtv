@@ -347,7 +347,7 @@ export const TheForge: React.FC<TheForgeProps> = ({ onClose }) => {
                   onClick={() => handlePropChange('spacingDensity', density)}
                   className={`py-1 rounded font-semibold text-[10px] uppercase transition-colors ${
                     activeTheme.spacingDensity === density
-                      ? 'bg-aether-primary text-black'
+                      ? 'bg-aether-primary text-white'
                       : 'bg-black/20 hover:bg-black/35 text-aether-muted hover:text-aether-text'
                   }`}
                 >
@@ -392,7 +392,7 @@ export const TheForge: React.FC<TheForgeProps> = ({ onClose }) => {
         {/* Custom CSS Editor */}
         <div className="space-y-2.5 pt-4 border-t border-aether-border/10">
           <span className="text-[9px] font-bold text-aether-muted tracking-wider uppercase flex items-center gap-1">
-            💻 Custom CSS Editor
+            Custom CSS Editor
           </span>
           <textarea
             value={customCSS}
@@ -420,7 +420,7 @@ export const TheForge: React.FC<TheForgeProps> = ({ onClose }) => {
             />
             <button
               type="submit"
-              className="px-3 py-1 bg-aether-primary text-black font-semibold rounded hover:bg-aether-primary-hover transition-colors"
+              className="px-3 py-1 bg-aether-primary text-white font-semibold rounded hover:bg-aether-primary-hover transition-colors"
             >
               Clone
             </button>

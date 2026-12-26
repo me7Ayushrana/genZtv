@@ -188,7 +188,7 @@ export const ProfileGate: React.FC = () => {
                 <button
                   type="submit"
                   disabled={isSubmitting}
-                  className="mt-1 w-full py-2.5 text-xs font-bold uppercase tracking-wider rounded-lg bg-aether-primary text-black hover:bg-aether-primary-hover disabled:opacity-50 transition-all flex items-center justify-center gap-1.5"
+                  className="mt-1 w-full py-2.5 text-xs font-bold uppercase tracking-wider rounded-lg bg-aether-primary text-white hover:bg-aether-primary-hover disabled:opacity-50 transition-all flex items-center justify-center gap-1.5"
                 >
                   {isSubmitting ? 'Creating...' : (
                     <>
@@ -258,7 +258,7 @@ export const ProfileGate: React.FC = () => {
                 <button
                   type="submit"
                   disabled={isSubmitting}
-                  className="w-full py-2.5 text-xs font-bold uppercase tracking-wider rounded-lg bg-aether-primary text-black hover:bg-aether-primary-hover disabled:opacity-50 transition-all flex items-center justify-center gap-1.5"
+                  className="w-full py-2.5 text-xs font-bold uppercase tracking-wider rounded-lg bg-aether-primary text-white hover:bg-aether-primary-hover disabled:opacity-50 transition-all flex items-center justify-center gap-1.5"
                 >
                   {isSubmitting ? 'Checking...' : (
                     <>

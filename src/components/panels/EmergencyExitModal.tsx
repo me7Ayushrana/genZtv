@@ -82,7 +82,7 @@ export const EmergencyExitModal: React.FC<EmergencyExitModalProps> = ({
           <button
             type="button"
             onClick={onCancel}
-            className="flex-1 py-2.5 px-3 text-xs font-bold rounded-lg bg-aether-primary text-black hover:bg-aether-primary-hover transition-colors flex items-center justify-center gap-1.5"
+            className="flex-1 py-2.5 px-3 text-xs font-bold rounded-lg bg-aether-primary text-white hover:bg-aether-primary-hover transition-colors flex items-center justify-center gap-1.5"
           >
             <ArrowLeft className="w-3.5 h-3.5" /> Back to Focus
           </button>

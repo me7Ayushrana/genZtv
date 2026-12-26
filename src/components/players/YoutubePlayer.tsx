@@ -574,7 +574,7 @@ export const YoutubePlayer: React.FC<YoutubePlayerProps> = ({ tile }) => {
           />
           <button
             type="submit"
-            className="w-full py-1.5 text-xs font-semibold rounded bg-aether-primary text-black hover:bg-aether-primary-hover transition-colors font-sans"
+            className="w-full py-1.5 text-xs font-semibold rounded bg-aether-primary text-white hover:bg-aether-primary-hover transition-colors font-sans"
           >
             Load Video
           </button>
@@ -798,7 +798,7 @@ export const YoutubePlayer: React.FC<YoutubePlayerProps> = ({ tile }) => {
           />
           <button
             type="submit"
-            className="px-2.5 py-1 bg-aether-primary text-black font-semibold text-xs rounded hover:bg-aether-primary-hover transition-colors font-sans"
+            className="px-2.5 py-1 bg-aether-primary text-white font-semibold text-xs rounded hover:bg-aether-primary-hover transition-colors font-sans"
           >
             Save
           </button>

@@ -648,7 +648,7 @@ export const InteractiveFileViewer: React.FC<InteractiveFileViewerProps> = ({ ti
           <div className="flex gap-2">
             <button
               onClick={handleDownloadFile}
-              className="px-4 py-1.5 bg-aether-primary text-black font-semibold rounded text-xs hover:bg-aether-primary-hover transition-colors flex items-center gap-1"
+              className="px-4 py-1.5 bg-aether-primary text-white font-semibold rounded text-xs hover:bg-aether-primary-hover transition-colors flex items-center gap-1"
             >
               <Download className="w-3.5 h-3.5" /> Download File
             </button>
@@ -680,7 +680,7 @@ export const InteractiveFileViewer: React.FC<InteractiveFileViewerProps> = ({ ti
         <div className="flex gap-2">
           <button
             onClick={handleDownloadFile}
-            className="px-4 py-1.5 bg-aether-primary text-black font-semibold rounded text-xs hover:bg-aether-primary-hover transition-colors flex items-center gap-1"
+            className="px-4 py-1.5 bg-aether-primary text-white font-semibold rounded text-xs hover:bg-aether-primary-hover transition-colors flex items-center gap-1"
           >
             <Download className="w-3.5 h-3.5" /> Download file
           </button>

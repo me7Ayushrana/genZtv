@@ -858,7 +858,7 @@ function App() {
                   }
                   startPomodoro();
                 }}
-                className="flex-1 py-2.5 px-4 text-xs font-bold rounded-lg bg-aether-primary text-black hover:bg-aether-primary-hover transition-colors flex items-center justify-center gap-1.5"
+                className="flex-1 py-2.5 px-4 text-xs font-bold rounded-lg bg-aether-primary text-white hover:bg-aether-primary-hover transition-colors flex items-center justify-center gap-1.5"
               >
                 <Play className="w-3.5 h-3.5 fill-current" /> Resume
               </button>
@@ -896,7 +896,7 @@ function App() {
                     console.error("Error re-entering fullscreen:", err);
                   });
                 }}
-                className="flex-1 py-2.5 px-4 text-xs font-bold rounded-lg bg-aether-primary text-black hover:bg-aether-primary-hover transition-colors flex items-center justify-center gap-1.5"
+                className="flex-1 py-2.5 px-4 text-xs font-bold rounded-lg bg-aether-primary text-white hover:bg-aether-primary-hover transition-colors flex items-center justify-center gap-1.5"
               >
                 <Maximize2 className="w-3.5 h-3.5" /> Return to Focus
               </button>

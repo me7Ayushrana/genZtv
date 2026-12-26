@@ -112,33 +112,33 @@ export const AtmosphereController: React.FC = () => {
   return (
     <div className="absolute bottom-6 right-6 z-40 font-sans">
       {/* Floating Compact Bar / Toggle */}
-      <div className="flex items-center gap-2 bg-black/60 backdrop-blur-md border border-aether-border/20 rounded-full p-1.5 shadow-2xl hover:border-aether-primary/40 transition-all select-none">
+      <div className="flex items-center gap-1.5 glass-panel border border-aether-border/60 rounded-full p-1 shadow-lg transition-colors select-none">
         
         {/* Play/Pause background track shortcut button */}
         {bgSettings.musicId && (
           <button
             onClick={toggleMusicPlay}
-            className={`p-2.5 rounded-full flex items-center justify-center transition-all ${
+            className={`p-2 rounded-full flex items-center justify-center transition-colors ${
               bgSettings.musicPlaying 
-                ? 'bg-aether-primary text-black animate-pulse shadow-md shadow-aether-primary/20' 
-                : 'bg-white/5 text-aether-text hover:bg-white/10'
+                ? 'bg-aether-primary text-white shadow-sm' 
+                : 'bg-aether-text/[0.06] text-aether-text hover:bg-aether-text/[0.12]'
             }`}
             title={bgSettings.musicPlaying ? "Pause Ambient Audio" : "Play Ambient Audio"}
           >
-            {bgSettings.musicPlaying ? <Pause className="w-3.5 h-3.5 fill-current" /> : <Play className="w-3.5 h-3.5 fill-current ml-0.5" />}
+            {bgSettings.musicPlaying ? <Pause className="w-3 h-3 fill-current" /> : <Play className="w-3 h-3 fill-current ml-0.5" />}
           </button>
         )}
 
         {/* Visual Waveform Bounce when audio active */}
         {bgSettings.musicPlaying && bgSettings.musicId && (
-          <div className="flex items-end gap-0.5 h-4 px-1 w-6">
+          <div className="flex items-end gap-0.5 h-3.5 px-1 w-5">
             {[1, 2, 3].map((bar) => (
               <div
                 key={bar}
                 style={{
                   animation: `soundwave ${0.4 + bar * 0.15}s ease-in-out infinite alternate`
                 }}
-                className="w-[3px] bg-aether-primary rounded-t-full"
+                className="w-[2.5px] bg-aether-primary rounded-t-full"
               />
             ))}
           </div>
@@ -146,8 +146,8 @@ export const AtmosphereController: React.FC = () => {
 
         <button
           onClick={() => setIsOpen(!isOpen)}
-          className={`px-3 py-1.5 text-[10px] font-semibold tracking-wider rounded-full flex items-center gap-1.5 transition-all uppercase ${
-            isOpen ? 'bg-aether-primary text-black' : 'text-aether-text hover:bg-white/5'
+          className={`px-3 py-1.5 text-[11px] font-medium tracking-wide rounded-full flex items-center gap-1.5 transition-colors ${
+            isOpen ? 'bg-aether-text text-aether-bg' : 'text-aether-muted hover:text-aether-text hover:bg-aether-text/[0.06]'
           }`}
         >
           {isOpen ? <X className="w-3.5 h-3.5" /> : <Settings className="w-3.5 h-3.5" />}
@@ -306,7 +306,7 @@ export const AtmosphereController: React.FC = () => {
               <div className="flex items-center justify-between gap-3 bg-white/5 p-2 rounded-lg border border-white/5">
                 <button
                   onClick={toggleMusicPlay}
-                  className="px-3 py-1 bg-aether-primary text-black font-semibold rounded hover:brightness-110 active:scale-95 transition-all text-[10px] uppercase"
+                  className="px-3 py-1 bg-aether-primary text-white font-semibold rounded hover:brightness-110 active:scale-95 transition-all text-[10px] uppercase"
                 >
                   {bgSettings.musicPlaying ? 'Pause Audio' : 'Play Audio'}
                 </button>
@@ -358,7 +358,7 @@ export const AtmosphereController: React.FC = () => {
           {/* Save Button */}
           <button
             onClick={handleSaveSettings}
-            className="w-full py-2 bg-aether-primary text-black font-bold uppercase rounded-lg hover:brightness-110 active:scale-[0.99] transition-all flex items-center justify-center gap-1"
+            className="w-full py-2 bg-aether-primary text-white font-bold uppercase rounded-lg hover:brightness-110 active:scale-[0.99] transition-all flex items-center justify-center gap-1"
           >
             <Check className="w-4 h-4" /> Save Atmosphere Settings
           </button>

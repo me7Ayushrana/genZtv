@@ -34,59 +34,63 @@ export const Sidebar: React.FC<SidebarProps> = ({ isOpen, onToggle }) => {
   };
 
   const contentTypes: { type: TileType; label: string; icon: any; desc: string }[] = [
-    { type: 'video', label: 'YouTube Video', icon: Film, desc: 'Paste a video URL' },
-    { type: 'pdf', label: 'PDF Document', icon: FileText, desc: 'Local file or URL' },
-    { type: 'note', label: 'Markdown Notes', icon: FileText, desc: 'Clean markdown editor' },
-    { type: 'image', label: 'Image Canvas', icon: Image, desc: 'Web image or upload' },
-    { type: 'website', label: 'Website Embed', icon: Globe, desc: 'Wrap links in iframe' },
-    { type: 'local_video', label: 'Local Video', icon: Film, desc: 'Play MP4/WebM files' },
-    { type: 'local_audio', label: 'Local Audio', icon: Music, desc: 'Visualized sound wave' },
-    { type: 'file', label: 'Interactive File', icon: FileText, desc: 'PDF, CSV, Code, Markdown...' },
+    { type: 'video', label: 'YouTube', icon: Film, desc: 'Embed a YouTube video' },
+    { type: 'pdf', label: 'PDF Document', icon: FileText, desc: 'Open a local PDF or URL' },
+    { type: 'note', label: 'Notes', icon: FileText, desc: 'Rich-text document editor' },
+    { type: 'image', label: 'Image', icon: Image, desc: 'Upload or link an image' },
+    { type: 'website', label: 'Website', icon: Globe, desc: 'Embed a webpage' },
+    { type: 'local_video', label: 'Local Video', icon: Film, desc: 'Play MP4 or WebM files' },
+    { type: 'local_audio', label: 'Local Audio', icon: Music, desc: 'Audio player with waveform' },
+    { type: 'file', label: 'File Viewer', icon: FileText, desc: 'PDF, CSV, code, or markdown' },
   ];
 
   return (
     <div 
-      className={`h-full flex flex-col glass-panel border-r border-aether-border/20 transition-all duration-300 relative select-none ${
-        isOpen ? 'w-64' : 'w-16'
+      className={`h-full flex flex-col glass-panel border-r border-aether-border/50 transition-all duration-300 relative select-none flex-shrink-0 ${
+        isOpen ? 'w-60' : 'w-14'
       }`}
     >
       {/* Collapse/Expand Toggle Handle Button */}
       <button
         onClick={onToggle}
-        className="absolute -right-3 top-20 w-6 h-6 rounded-full bg-aether-surface border border-aether-border/30 flex items-center justify-center text-aether-text hover:text-aether-primary shadow-md hover:scale-105 transition-all z-50 cursor-pointer"
+        className="absolute -right-3 top-16 w-6 h-6 rounded-full bg-aether-surface border border-aether-border/70 flex items-center justify-center text-aether-muted hover:text-aether-text shadow-md transition-colors z-50 cursor-pointer"
+        title={isOpen ? 'Collapse sidebar' : 'Expand sidebar'}
       >
         {isOpen ? <ChevronLeft className="w-3.5 h-3.5" /> : <ChevronRight className="w-3.5 h-3.5" />}
       </button>
 
       {/* Sidebar Header */}
-      <div className={`p-4 border-b border-aether-border/10 flex items-center ${isOpen ? 'justify-between' : 'justify-center'}`}>
+      <div className={`px-4 py-3.5 border-b border-aether-border/40 flex items-center flex-shrink-0 ${isOpen ? 'justify-between' : 'justify-center'}`}>
         {isOpen ? (
           <>
-            <span className="text-xs font-bold text-aether-primary tracking-widest uppercase">Workspaces</span>
-            <span className="text-[10px] text-aether-muted font-mono">{workspaces.length} active</span>
+            <span className="text-[10px] font-semibold text-aether-muted tracking-[0.12em] uppercase">Workspaces</span>
+            <span className="text-[10px] text-aether-muted/70 font-mono tabular-nums">{workspaces.length}</span>
           </>
         ) : (
-          <Folder className="w-5 h-5 text-aether-primary" />
+          <Folder className="w-4 h-4 text-aether-muted" />
         )}
       </div>
 
       {/* Workspaces List Navigation */}
-      <div className="flex-1 overflow-y-auto px-2 py-4 space-y-1.5 scrollbar-thin">
+      <div className="flex-1 min-h-0 overflow-y-auto px-2.5 py-3 space-y-1 scrollbar-thin">
         {workspaces.map((ws) => {
           const isActive = ws.id === activeWorkspaceId;
           return (
             <div
               key={ws.id}
               onClick={() => setActiveWorkspace(ws.id)}
-              className={`group flex items-center justify-between p-2 rounded-lg cursor-pointer transition-all ${
+              className={`group relative flex items-center justify-between px-2.5 py-2 rounded-md cursor-pointer transition-colors ${
                 isActive 
-                  ? 'bg-aether-primary/15 border border-aether-primary/30 text-aether-primary' 
-                  : 'hover:bg-white/5 border border-transparent text-aether-text/80'
+                  ? 'bg-aether-text/[0.08] text-aether-text' 
+                  : 'hover:bg-aether-text/[0.04] text-aether-muted hover:text-aether-text'
               }`}
             >
-              <div className="flex items-center gap-2 min-w-0">
-                <Folder className={`w-4 h-4 flex-shrink-0 ${isActive ? 'text-aether-primary' : 'text-aether-muted'}`} />
-                {isOpen && <span className="text-xs truncate font-medium">{ws.name}</span>}
+              {isActive && (
+                <span className="absolute left-0 top-1.5 bottom-1.5 w-[2px] rounded-full bg-aether-primary" />
+              )}
+              <div className={`flex items-center gap-2.5 min-w-0 ${!isOpen ? 'mx-auto' : ''}`}>
+                <Folder className={`w-3.5 h-3.5 flex-shrink-0 ${isActive ? 'text-aether-text' : 'text-aether-muted/75'}`} />
+                {isOpen && <span className={`text-xs truncate ${isActive ? 'font-medium' : 'font-normal'}`}>{ws.name}</span>}
               </div>
 
               {isOpen && workspaces.length > 1 && (
@@ -97,7 +101,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ isOpen, onToggle }) => {
                       deleteWorkspace(ws.id);
                     }
                   }}
-                  className="opacity-0 group-hover:opacity-100 p-1 rounded hover:bg-white/10 text-aether-muted hover:text-red-400 transition-all"
+                  className="opacity-0 group-hover:opacity-100 p-1 rounded hover:bg-aether-text/[0.08] text-aether-muted hover:text-red-400 transition-all"
                   title="Delete Workspace"
                 >
                   <Trash2 className="w-3 h-3" />
@@ -109,20 +113,21 @@ export const Sidebar: React.FC<SidebarProps> = ({ isOpen, onToggle }) => {
 
         {/* Create Workspace Panel Form */}
         {isOpen && (
-          <form onSubmit={handleCreateWorkspace} className="mt-4 pt-4 border-t border-aether-border/10">
+          <form onSubmit={handleCreateWorkspace} className="mt-3 pt-3 border-t border-aether-border/40">
             <div className="relative">
               <input
                 type="text"
                 required
                 maxLength={30}
-                placeholder="New Workspace Name..."
+                placeholder="New workspace..."
                 value={newWSName}
                 onChange={(e) => setNewWSName(e.target.value)}
-                className="w-full pl-2.5 pr-8 py-1.5 text-xs rounded bg-black/40 border border-aether-border/30 text-aether-text placeholder-aether-muted focus:outline-none focus:border-aether-primary"
+                className="w-full pl-2.5 pr-8 py-1.5 text-xs rounded-md bg-aether-bg/50 border border-aether-border/50 text-aether-text placeholder-aether-muted/70 focus:outline-none focus:border-aether-text/40 transition-colors"
               />
               <button
                 type="submit"
-                className="absolute right-1 top-1 p-1 hover:bg-white/10 text-aether-primary rounded"
+                className="absolute right-1 top-1 p-1 hover:bg-aether-text/[0.08] text-aether-muted hover:text-aether-text rounded transition-colors"
+                title="Create workspace"
               >
                 <Plus className="w-3.5 h-3.5" />
               </button>
@@ -131,19 +136,19 @@ export const Sidebar: React.FC<SidebarProps> = ({ isOpen, onToggle }) => {
         )}
       </div>
 
-      {/* Bottom Area: Add Tiles Catalogs */}
-      <div className="p-3 border-t border-aether-border/10 flex flex-col gap-2 bg-black/15">
+      {/* Bottom Area: Add Tiles Catalog (Scrollable, monochrome icons, never clipped) */}
+      <div className="flex-shrink-0 max-h-[54%] overflow-y-auto scrollbar-thin p-2.5 border-t border-aether-border/40 bg-aether-bg/20">
         {isOpen ? (
-          <div className="flex flex-col gap-2">
-            <span className="text-[10px] font-bold text-aether-muted tracking-wider uppercase px-1 flex items-center justify-between">
+          <div className="flex flex-col gap-1.5">
+            <span className="text-[10px] font-semibold text-aether-muted tracking-[0.12em] uppercase px-2 pt-1 pb-0.5 flex items-center justify-between">
               <span>Add Content</span>
               {isFocusLocked && (
-                <span className="text-[9px] text-aether-primary flex items-center gap-1 normal-case tracking-normal">
+                <span className="text-[9px] text-aether-primary flex items-center gap-1 normal-case tracking-normal font-medium">
                   <Lock className="w-2.5 h-2.5" /> Locked
                 </span>
               )}
             </span>
-            <div className="grid grid-cols-1 gap-1">
+            <div className="flex flex-col gap-0.5">
               {contentTypes.map((item) => {
                 const Icon = item.icon;
                 return (
@@ -153,25 +158,28 @@ export const Sidebar: React.FC<SidebarProps> = ({ isOpen, onToggle }) => {
                       if (!isFocusLocked) addTile(item.type);
                     }}
                     disabled={isFocusLocked}
-                    title={isFocusLocked ? 'Locked during focus session' : `Add ${item.label}`}
-                    className={`w-full flex items-center gap-2.5 p-2 rounded-lg text-left text-xs border border-transparent transition-all ${
+                    title={isFocusLocked ? 'Locked during focus session' : item.desc}
+                    className={`group w-full flex items-center gap-2.5 px-2.5 py-2 rounded-md text-left text-xs transition-colors ${
                       isFocusLocked
-                        ? 'text-aether-muted/40 cursor-not-allowed'
-                        : 'text-aether-text hover:bg-white/5 hover:border-aether-border/20'
+                        ? 'text-aether-muted/35 cursor-not-allowed'
+                        : 'text-aether-text/85 hover:text-aether-text hover:bg-aether-text/[0.06]'
                     }`}
                   >
-                    <Icon className={`w-4 h-4 flex-shrink-0 ${isFocusLocked ? 'text-aether-muted/40' : 'text-aether-primary'}`} />
-                    <div className="truncate">
-                      <div className="font-semibold truncate">{item.label}</div>
-                      <div className="text-[9px] text-aether-muted truncate leading-none mt-0.5">{item.desc}</div>
-                    </div>
+                    <Icon
+                      className={`w-3.5 h-3.5 flex-shrink-0 transition-colors ${
+                        isFocusLocked
+                          ? 'text-aether-muted/35'
+                          : 'text-aether-muted group-hover:text-aether-text'
+                      }`}
+                    />
+                    <span className="font-normal truncate">{item.label}</span>
                   </button>
                 );
               })}
             </div>
           </div>
         ) : (
-          <div className="flex flex-col items-center gap-2">
+          <div className="flex flex-col items-center gap-1">
             {contentTypes.map((item) => {
               const Icon = item.icon;
               return (
@@ -181,14 +189,14 @@ export const Sidebar: React.FC<SidebarProps> = ({ isOpen, onToggle }) => {
                     if (!isFocusLocked) addTile(item.type);
                   }}
                   disabled={isFocusLocked}
-                  className={`p-2 rounded-lg transition-all ${
+                  className={`p-2 rounded-md transition-colors ${
                     isFocusLocked
                       ? 'text-aether-muted/30 cursor-not-allowed'
-                      : 'hover:bg-white/5 text-aether-muted hover:text-aether-primary'
+                      : 'hover:bg-aether-text/[0.06] text-aether-muted hover:text-aether-text'
                   }`}
                   title={isFocusLocked ? 'Locked during focus session' : `Add ${item.label}`}
                 >
-                  <Icon className="w-4 h-4" />
+                  <Icon className="w-3.5 h-3.5" />
                 </button>
               );
             })}

@@ -609,7 +609,7 @@ export const WebsiteEmbed: React.FC<WebsiteEmbedProps> = ({ tile }) => {
         <div className="flex gap-2">
           <button
             type="submit"
-            className="flex-1 py-1.5 text-xs font-semibold rounded bg-aether-primary text-black hover:bg-aether-primary-hover transition-colors"
+            className="flex-1 py-1.5 text-xs font-semibold rounded bg-aether-primary text-white hover:bg-aether-primary-hover transition-colors"
           >
             Open Tab
           </button>
@@ -733,7 +733,7 @@ export const WebsiteEmbed: React.FC<WebsiteEmbedProps> = ({ tile }) => {
           title="Open a new site tab"
           className={`p-1 rounded flex-shrink-0 transition-colors ${
             isAddingTab
-              ? 'bg-aether-primary text-black'
+              ? 'bg-aether-primary text-white'
               : 'text-aether-muted hover:text-aether-primary hover:bg-white/10'
           }`}
         >
@@ -772,7 +772,7 @@ export const WebsiteEmbed: React.FC<WebsiteEmbedProps> = ({ tile }) => {
               />
               <button
                 type="submit"
-                className="p-1 rounded bg-aether-primary text-black hover:bg-aether-primary-hover transition-colors flex-shrink-0"
+                className="p-1 rounded bg-aether-primary text-white hover:bg-aether-primary-hover transition-colors flex-shrink-0"
                 title="Go"
               >
                 <ArrowRight className="w-3 h-3" />
@@ -984,7 +984,7 @@ export const WebsiteEmbed: React.FC<WebsiteEmbedProps> = ({ tile }) => {
                         <button
                           type="button"
                           onClick={() => focusPopupForTab(tab)}
-                          className="px-4 py-2 text-xs font-bold rounded-lg bg-aether-primary text-black hover:bg-aether-primary-hover transition-colors flex items-center gap-1.5"
+                          className="px-4 py-2 text-xs font-bold rounded-lg bg-aether-primary text-white hover:bg-aether-primary-hover transition-colors flex items-center gap-1.5"
                         >
                           <Focus className="w-3.5 h-3.5" /> Focus Window
                         </button>
@@ -1009,7 +1009,7 @@ export const WebsiteEmbed: React.FC<WebsiteEmbedProps> = ({ tile }) => {
                           type="button"
                           disabled={approvingDomain === hostDomain}
                           onClick={() => handleApproveAndEmbed(tab)}
-                          className="px-4 py-2 text-xs font-bold rounded-lg bg-aether-primary text-black hover:bg-aether-primary-hover disabled:opacity-60 transition-colors flex items-center gap-1.5"
+                          className="px-4 py-2 text-xs font-bold rounded-lg bg-aether-primary text-white hover:bg-aether-primary-hover disabled:opacity-60 transition-colors flex items-center gap-1.5"
                         >
                           {approvingDomain === hostDomain ? (
                             <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -1030,7 +1030,7 @@ export const WebsiteEmbed: React.FC<WebsiteEmbedProps> = ({ tile }) => {
                       <button
                         type="button"
                         onClick={() => handleOpenOverTile(tab)}
-                        className="px-4 py-2 text-xs font-bold rounded-lg bg-aether-primary text-black hover:bg-aether-primary-hover transition-colors flex items-center gap-1.5"
+                        className="px-4 py-2 text-xs font-bold rounded-lg bg-aether-primary text-white hover:bg-aether-primary-hover transition-colors flex items-center gap-1.5"
                       >
                         <PanelRightOpen className="w-3.5 h-3.5" /> Open over Tile
                       </button>
@@ -1100,7 +1100,7 @@ export const WebsiteEmbed: React.FC<WebsiteEmbedProps> = ({ tile }) => {
                                 type="button"
                                 disabled={isDownloadingZip}
                                 onClick={handleDownloadExtensionZip}
-                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-aether-primary text-black text-[10px] font-bold hover:bg-aether-primary-hover disabled:opacity-60 transition-colors flex-shrink-0"
+                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-aether-primary text-white text-[10px] font-bold hover:bg-aether-primary-hover disabled:opacity-60 transition-colors flex-shrink-0"
                               >
                                 {isDownloadingZip ? (
                                   <Loader2 className="w-3 h-3 animate-spin" />

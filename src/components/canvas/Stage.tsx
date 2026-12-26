@@ -211,7 +211,7 @@ export const Stage: React.FC = () => {
     >
       {/* Tile Tab Navigation Panel */}
       {activeWS.tiles.length > 0 && (
-        <div className="h-10 flex-shrink-0 w-full bg-black/45 backdrop-blur-md border-b border-aether-border/20 px-2 flex items-center justify-between gap-2 z-30 select-none">
+        <div className="h-10 flex-shrink-0 w-full glass-panel border-b border-aether-border/50 px-2.5 flex items-center justify-between gap-2 z-30 select-none">
           <div className="flex-1 min-w-0 flex items-center gap-1 overflow-x-auto scrollbar-thin py-1">
             {activeWS.tiles.map((tile) => {
               const Icon = getTileIcon(tile.type);
@@ -223,13 +223,13 @@ export const Stage: React.FC = () => {
                   aria-selected={isSelected}
                   onClick={() => setActiveTileId(tile.id)}
                   title={tile.title}
-                  className={`group flex items-center gap-1.5 pl-2.5 pr-1.5 py-1 rounded-md text-xs cursor-pointer transition-all flex-shrink-0 max-w-[200px] border ${
+                  className={`group flex items-center gap-1.5 pl-2.5 pr-1.5 py-1 rounded-md text-xs cursor-pointer transition-colors flex-shrink-0 max-w-[200px] border ${
                     isSelected
-                      ? 'bg-aether-primary/15 border-aether-primary/40 text-aether-primary font-semibold'
-                      : 'bg-white/5 border-transparent text-aether-muted hover:text-aether-text hover:bg-white/10'
+                      ? 'bg-aether-text/[0.1] border-aether-border/60 text-aether-text font-medium'
+                      : 'bg-transparent border-transparent text-aether-muted hover:text-aether-text hover:bg-aether-text/[0.05]'
                   }`}
                 >
-                  <Icon className="w-3.5 h-3.5 flex-shrink-0" />
+                  <Icon className="w-3.5 h-3.5 flex-shrink-0 opacity-80" />
                   <span className="truncate">{tile.title}</span>
                   <button
                     type="button"
@@ -242,7 +242,7 @@ export const Stage: React.FC = () => {
                     className={`p-0.5 rounded transition-colors flex-shrink-0 ${
                       isFocusLocked
                         ? 'opacity-30 cursor-not-allowed'
-                        : 'opacity-0 group-hover:opacity-100 hover:bg-white/15 hover:text-red-400'
+                        : 'opacity-0 group-hover:opacity-100 hover:bg-aether-text/[0.1] hover:text-red-400'
                     }`}
                   >
                     <X className="w-3 h-3" />
@@ -255,10 +255,10 @@ export const Stage: React.FC = () => {
           <button
             type="button"
             onClick={() => setIsTabView((prev) => !prev)}
-            className={`px-2.5 py-1 rounded-md text-[10px] font-semibold uppercase tracking-wider flex items-center gap-1.5 flex-shrink-0 border transition-colors ${
+            className={`px-2.5 py-1 rounded-md text-[11px] font-medium flex items-center gap-1.5 flex-shrink-0 border transition-colors ${
               isTabView
-                ? 'bg-aether-primary text-black border-aether-primary'
-                : 'bg-white/5 text-aether-muted border-aether-border/20 hover:text-aether-text hover:bg-white/10'
+                ? 'bg-aether-text text-aether-bg border-aether-text'
+                : 'bg-transparent text-aether-muted border-aether-border/60 hover:text-aether-text hover:bg-aether-text/[0.06]'
             }`}
             title={isTabView ? 'Switch back to Split / Canvas view' : 'Focus active tile full-screen inside workspace'}
           >
@@ -282,31 +282,31 @@ export const Stage: React.FC = () => {
 
       {/* Zoom and Pan Controls Overlay (Freeform only, hidden in Tab View) */}
       {!isPresetLayout && !isTabView && (
-        <div className="absolute top-14 right-4 flex items-center gap-1 bg-black/40 backdrop-blur-md border border-aether-border/30 rounded-lg p-1.5 z-50 text-xs">
+        <div className="absolute top-4 right-5 flex items-center gap-0.5 glass-panel border border-aether-border/60 rounded-full px-1.5 py-1 z-40 text-xs shadow-lg">
           <button
             onClick={() => setZoom(zoom - 0.1)}
-            className="p-1.5 rounded hover:bg-white/10 text-aether-text transition-colors"
+            className="p-1.5 rounded-full hover:bg-aether-text/[0.08] text-aether-muted hover:text-aether-text transition-colors"
             title="Zoom Out"
           >
-            <ZoomOut className="w-4 h-4" />
+            <ZoomOut className="w-3.5 h-3.5" />
           </button>
-          <span className="px-2 text-aether-muted font-mono font-bold w-12 text-center select-none">
+          <span className="px-1.5 text-aether-text font-mono text-[11px] tabular-nums w-11 text-center select-none">
             {Math.round(zoom * 100)}%
           </span>
           <button
             onClick={() => setZoom(zoom + 0.1)}
-            className="p-1.5 rounded hover:bg-white/10 text-aether-text transition-colors"
+            className="p-1.5 rounded-full hover:bg-aether-text/[0.08] text-aether-muted hover:text-aether-text transition-colors"
             title="Zoom In"
           >
-            <ZoomIn className="w-4 h-4" />
+            <ZoomIn className="w-3.5 h-3.5" />
           </button>
-          <div className="w-[1px] h-4 bg-aether-border/30 mx-1" />
+          <div className="w-px h-3.5 bg-aether-border/60 mx-0.5" />
           <button
             onClick={resetCanvas}
-            className="p-1.5 rounded hover:bg-white/10 text-aether-text transition-colors"
+            className="p-1.5 rounded-full hover:bg-aether-text/[0.08] text-aether-muted hover:text-aether-text transition-colors"
             title="Reset Canvas Viewport"
           >
-            <RotateCcw className="w-4 h-4" />
+            <RotateCcw className="w-3.5 h-3.5" />
           </button>
         </div>
       )}
@@ -324,8 +324,8 @@ export const Stage: React.FC = () => {
           <div 
             className="absolute inset-0 pointer-events-none grid-bg transition-opacity duration-300"
             style={{
-              opacity: 0.12,
-              backgroundImage: 'radial-gradient(var(--aether-primary) 1px, transparent 1px)',
+              opacity: 0.14,
+              backgroundImage: 'radial-gradient(rgba(160, 160, 170, 0.7) 1px, transparent 1px)',
               backgroundSize: `${32 * zoom}px ${32 * zoom}px`,
               backgroundPosition: `${panOffset.x}px ${panOffset.y}px`,
             }}
@@ -335,40 +335,44 @@ export const Stage: React.FC = () => {
         {/* Empty Canvas State */}
         {activeWS.tiles.length === 0 && (
           <div className="absolute inset-0 flex flex-col items-center justify-center p-8 text-center z-10 pointer-events-none">
-            <div className="bg-aether-surface/40 backdrop-blur-md border border-aether-border/20 rounded-xl p-8 max-w-sm pointer-events-auto shadow-xl">
-              <FileText className="w-12 h-12 text-aether-primary mx-auto mb-4 stroke-1" />
-              <h3 className="text-base font-semibold text-aether-text mb-1">Canvas is Empty</h3>
-              <p className="text-xs text-aether-muted mb-4">
-                Add content to start building your universe. Select Youtube video, PDF viewer, or markdown notes.
+            <div className="ui-panel font-sans glass-panel border border-aether-border/60 rounded-2xl p-8 max-w-xs w-full pointer-events-auto shadow-2xl">
+              <div className="w-10 h-10 rounded-xl bg-aether-text/[0.06] border border-aether-border/50 flex items-center justify-center mx-auto mb-4">
+                <LayoutGrid className="w-4 h-4 text-aether-text/80 stroke-[1.75]" />
+              </div>
+              <h3 className="text-[15px] font-semibold tracking-tight text-aether-text mb-1.5 font-sans">
+                Empty workspace
+              </h3>
+              <p className="text-xs text-aether-muted leading-relaxed mb-5">
+                Pick a tool from the sidebar or start with a quick tile.
               </p>
-              <div className="flex flex-wrap gap-2 justify-center">
+              <div className="flex items-center gap-2 justify-center">
                 <button
                   onClick={() => {
                     if (!isFocusLocked) addTile('video', 'https://www.youtube.com/watch?v=jfKfPfyJRdk');
                   }}
                   disabled={isFocusLocked}
-                  title={isFocusLocked ? 'Locked during focus session' : 'Add sample video'}
-                  className={`px-3 py-1.5 rounded-lg border text-xs transition-all font-medium ${
+                  title={isFocusLocked ? 'Locked during focus session' : 'Add video tile'}
+                  className={`flex-1 py-2 px-3 rounded-lg text-xs transition-all font-medium ${
                     isFocusLocked
-                      ? 'bg-black/20 border-aether-border/20 text-aether-muted/40 cursor-not-allowed'
-                      : 'bg-aether-primary/10 border-aether-primary/30 text-aether-primary hover:bg-aether-primary/20'
+                      ? 'bg-aether-text/[0.05] text-aether-muted/40 cursor-not-allowed'
+                      : 'bg-aether-text text-aether-bg hover:opacity-90'
                   }`}
                 >
-                  + Add Sample Video
+                  Add Video
                 </button>
                 <button
                   onClick={() => {
                     if (!isFocusLocked) addTile('note');
                   }}
                   disabled={isFocusLocked}
-                  title={isFocusLocked ? 'Locked during focus session' : 'Add notes block'}
-                  className={`px-3 py-1.5 rounded-lg border text-xs transition-all font-medium ${
+                  title={isFocusLocked ? 'Locked during focus session' : 'Add notes tile'}
+                  className={`flex-1 py-2 px-3 rounded-lg border text-xs transition-all font-medium ${
                     isFocusLocked
-                      ? 'bg-black/20 border-aether-border/20 text-aether-muted/40 cursor-not-allowed'
-                      : 'bg-aether-surface border-aether-border/30 text-aether-text hover:bg-white/5'
+                      ? 'border-aether-border/30 text-aether-muted/40 cursor-not-allowed'
+                      : 'bg-transparent border-aether-border/70 text-aether-text hover:bg-aether-text/[0.06]'
                   }`}
                 >
-                  + Add Notes Block
+                  Add Notes
                 </button>
               </div>
             </div>
@@ -472,47 +476,38 @@ export const Stage: React.FC = () => {
       )}
 
       {/* Keyboard Shortcuts Toggle Button (bottom-left) */}
-      <div className="absolute bottom-5 left-5 z-40 flex flex-col items-start gap-2">
+      <div className="absolute bottom-6 left-5 z-40 flex flex-col items-start gap-2">
         {/* Floating panel - appears above the button when toggled */}
         {showShortcuts && (
           <div
             ref={shortcutPanelRef}
-            className="bg-black/75 backdrop-blur-md px-4 py-3 rounded-xl border border-aether-border/20 text-[11px] text-aether-muted select-none font-sans shadow-xl animate-in fade-in slide-in-from-bottom-2 duration-150"
+            className="glass-panel px-4 py-3 rounded-xl border border-aether-border/60 text-[11px] text-aether-muted select-none font-sans shadow-2xl"
           >
-            <div className="flex items-center justify-between mb-2">
-              <span className="text-[10px] font-bold uppercase tracking-wider text-aether-text/60">Keyboard Shortcuts</span>
+            <div className="flex items-center justify-between mb-2.5">
+              <span className="text-[10px] font-semibold uppercase tracking-[0.12em] text-aether-text/80">Shortcuts</span>
               <button
                 onClick={() => setShowShortcuts(false)}
-                className="ml-4 p-0.5 rounded hover:bg-white/10 text-aether-muted hover:text-aether-text transition-colors"
+                className="ml-4 p-0.5 rounded hover:bg-aether-text/[0.08] text-aether-muted hover:text-aether-text transition-colors"
               >
                 <X className="w-3 h-3" />
               </button>
             </div>
             <div className="flex flex-col gap-1.5">
-              <div className="flex items-center gap-3">
-                <kbd className="font-mono text-aether-primary font-bold bg-aether-primary/10 px-1.5 py-0.5 rounded text-[10px]">Ctrl+Shift+F</kbd>
-                <span>Theme Forge</span>
-              </div>
-              <div className="flex items-center gap-3">
-                <kbd className="font-mono text-aether-primary font-bold bg-aether-primary/10 px-1.5 py-0.5 rounded text-[10px]">Ctrl+Shift+P</kbd>
-                <span>Pomodoro Timer</span>
-              </div>
-              <div className="flex items-center gap-3">
-                <kbd className="font-mono text-aether-primary font-bold bg-aether-primary/10 px-1.5 py-0.5 rounded text-[10px]">Ctrl+Shift+S</kbd>
-                <span>Watch Stats</span>
-              </div>
-              <div className="flex items-center gap-3">
-                <kbd className="font-mono text-aether-primary font-bold bg-aether-primary/10 px-1.5 py-0.5 rounded text-[10px]">F</kbd>
-                <span>Fullscreen / Focus Mode</span>
-              </div>
-              <div className="flex items-center gap-3">
-                <kbd className="font-mono text-aether-primary font-bold bg-aether-primary/10 px-1.5 py-0.5 rounded text-[10px]">Space+Drag</kbd>
-                <span>Pan Canvas</span>
-              </div>
-              <div className="flex items-center gap-3">
-                <kbd className="font-mono text-aether-primary font-bold bg-aether-primary/10 px-1.5 py-0.5 rounded text-[10px]">Scroll</kbd>
-                <span>Zoom In / Out</span>
-              </div>
+              {[
+                ['Ctrl+Shift+F', 'Theme Forge'],
+                ['Ctrl+Shift+P', 'Focus Timer'],
+                ['Ctrl+Shift+S', 'Statistics'],
+                ['F', 'Fullscreen'],
+                ['Space+Drag', 'Pan Canvas'],
+                ['Ctrl+Scroll', 'Zoom'],
+              ].map(([key, label]) => (
+                <div key={key} className="flex items-center justify-between gap-4">
+                  <kbd className="font-mono text-aether-text bg-aether-text/[0.07] border border-aether-border/50 px-1.5 py-0.5 rounded text-[10px]">
+                    {key}
+                  </kbd>
+                  <span className="text-aether-muted">{label}</span>
+                </div>
+              ))}
             </div>
           </div>
         )}
@@ -521,10 +516,10 @@ export const Stage: React.FC = () => {
         <button
           ref={shortcutBtnRef}
           onClick={() => setShowShortcuts(prev => !prev)}
-          className={`p-2 rounded-full border transition-all duration-200 shadow-md backdrop-blur-md ${
+          className={`p-2 rounded-full border transition-colors shadow-lg glass-panel ${
             showShortcuts
-              ? 'bg-aether-primary/20 border-aether-primary text-aether-primary'
-              : 'bg-black/50 border-aether-border/20 text-aether-muted hover:text-aether-text hover:border-aether-border/50'
+              ? 'border-aether-text/40 text-aether-text'
+              : 'border-aether-border/60 text-aether-muted hover:text-aether-text'
           }`}
           title="Keyboard shortcuts"
         >

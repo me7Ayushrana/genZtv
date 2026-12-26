@@ -56,7 +56,7 @@ export const PDFViewer: React.FC<PDFViewerProps> = ({ tile }) => {
             />
             <button
               type="submit"
-              className="w-full py-1.5 text-xs font-semibold rounded bg-aether-primary text-black hover:bg-aether-primary-hover transition-colors"
+              className="w-full py-1.5 text-xs font-semibold rounded bg-aether-primary text-white hover:bg-aether-primary-hover transition-colors"
             >
               Load Document
             </button>

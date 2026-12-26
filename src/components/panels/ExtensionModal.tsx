@@ -229,14 +229,14 @@ export const ExtensionModal: React.FC<ExtensionModalProps> = ({ onClose }) => {
           ) : (
             <div className="bg-black/35 border border-aether-border/20 rounded-lg p-3.5 space-y-3 text-[11px]">
               <div className="flex items-center justify-between gap-2">
-                <span className="text-[10px] font-bold uppercase tracking-wider text-aether-primary">
-                  Install in 1 Minute
+                <span className="text-[10px] font-semibold uppercase tracking-[0.1em] text-aether-muted">
+                  Setup Guide
                 </span>
                 <button
                   type="button"
                   disabled={isDownloading}
                   onClick={handleDownloadZip}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-aether-primary text-black text-[11px] font-bold hover:bg-aether-primary-hover disabled:opacity-60 transition-colors"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-aether-primary text-white text-[11px] font-medium hover:bg-aether-primary-hover disabled:opacity-60 transition-colors"
                 >
                   {isDownloading ? (
                     <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -294,7 +294,7 @@ export const ExtensionModal: React.FC<ExtensionModalProps> = ({ onClose }) => {
                 </div>
                 <div className="flex items-start gap-2">
                   <span className="w-4 h-4 rounded-full bg-white/10 text-[10px] font-bold flex items-center justify-center flex-shrink-0 mt-0.5">4</span>
-                  <span>Reload this tab — done!</span>
+                  <span>Reload this tab to activate.</span>
                 </div>
               </div>
             </div>
