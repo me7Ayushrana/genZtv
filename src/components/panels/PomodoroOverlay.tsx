@@ -121,7 +121,16 @@ export const PomodoroOverlay: React.FC<PomodoroOverlayProps> = ({ onClose }) => 
           {/* Controls Trigger Buttons */}
           <div className="flex items-center gap-3 w-full">
             <button
-              onClick={pomodoro.isActive ? pausePomodoro : startPomodoro}
+              onClick={() => {
+                if (pomodoro.isActive) {
+                  pausePomodoro();
+                } else {
+                  if (pomodoro.type === 'focus' && !document.fullscreenElement) {
+                    document.documentElement.requestFullscreen().catch(() => {});
+                  }
+                  startPomodoro();
+                }
+              }}
               className="flex-1 py-2 text-xs font-bold rounded-lg transition-colors flex items-center justify-center gap-1.5 bg-aether-primary text-black hover:bg-aether-primary-hover shadow-md"
             >
               {pomodoro.isActive ? (

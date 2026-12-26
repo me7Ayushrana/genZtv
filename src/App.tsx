@@ -1,44 +1,146 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { useWorkspaceStore } from './store/useWorkspace';
+import { useProductivityStore } from './store/useProductivity';
+import { useProfileStore } from './store/useProfile';
+import { getProfileViewMode, setProfileViewMode } from './utils/profileStorage';
 import { Header } from './components/Header';
 import { Sidebar } from './components/Sidebar';
 import { Stage } from './components/canvas/Stage';
 import { TheForge } from './components/forge/TheForge';
 import { StatsPanel } from './components/panels/StatsPanel';
 import { PomodoroOverlay } from './components/panels/PomodoroOverlay';
+import { ProfileGate } from './components/panels/ProfileGate';
 import { BackgroundAtmosphere } from './components/canvas/BackgroundAtmosphere';
-import { Minimize2, Layers, ArrowRight, Play, X, MonitorPlay, Image, FileText, Music, Palette, Timer, Globe } from 'lucide-react';
+import { Minimize2, Maximize2, Layers, ArrowRight, Play, Pause, Lock, AlertTriangle, LogOut, X, MonitorPlay, Image, FileText, Music, Palette, Timer, Globe } from 'lucide-react';
 
-const VIEW_MODE_KEY = 'aetherdeck-view-mode';
+const formatTimer = (secs: number) => {
+  const m = Math.floor(Math.max(0, secs) / 60);
+  const s = Math.max(0, secs) % 60;
+  return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+};
 
-const loadInitialViewMode = (): 'landing' | 'dashboard' => {
-  try {
-    const saved = window.localStorage.getItem(VIEW_MODE_KEY);
-    return saved === 'dashboard' ? 'dashboard' : 'landing';
-  } catch {
-    return 'landing';
-  }
+const formatTimeAway = (secs: number) => {
+  if (secs < 60) return `${secs}s`;
+  const h = Math.floor(secs / 3600);
+  const m = Math.floor((secs % 3600) / 60);
+  const s = secs % 60;
+  if (h > 0) return `${h}h ${m}m ${s}s`;
+  return s > 0 ? `${m}m ${s}s` : `${m}m`;
 };
 
 function App() {
   const { importWorkspaceFromHash, workspaces, setActiveWorkspace, activeWorkspaceId } = useWorkspaceStore();
+  const { pomodoro, stats, tickPomodoro, startPomodoro, pausePomodoro, logDistraction } = useProductivityStore();
+  const { profiles, activeProfileId, logout } = useProfileStore();
+  const activeProfile = profiles.find((p) => p.id === activeProfileId) || null;
   
-  const [viewMode, setViewModeState] = useState<'landing' | 'dashboard'>(loadInitialViewMode);
+  const [viewMode, setViewModeState] = useState<'landing' | 'dashboard'>(() => getProfileViewMode(activeProfileId));
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [forgeOpen, setForgeOpen] = useState(false);
   const [statsOpen, setStatsOpen] = useState(false);
   const [pomodoroOpen, setPomodoroOpen] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [showIntro, setShowIntro] = useState(false);
+  const [tabSwitchAwaySeconds, setTabSwitchAwaySeconds] = useState<number | null>(null);
+
+  const isFocusLocked =
+    Boolean(activeProfileId) && viewMode === 'dashboard' && pomodoro.isActive && pomodoro.type === 'focus';
+  const prevFocusLockedRef = useRef(false);
+  const isFocusLockedRef = useRef(isFocusLocked);
+  const tabLeftAtRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    isFocusLockedRef.current = isFocusLocked;
+  }, [isFocusLocked]);
+
+  // Reset UI overlays and restore viewMode whenever the active profile changes
+  useEffect(() => {
+    setViewModeState(getProfileViewMode(activeProfileId));
+    setForgeOpen(false);
+    setStatsOpen(false);
+    setPomodoroOpen(false);
+    setShowIntro(false);
+    setTabSwitchAwaySeconds(null);
+    tabLeftAtRef.current = null;
+  }, [activeProfileId]);
 
   const setViewMode = useCallback((mode: 'landing' | 'dashboard') => {
     setViewModeState(mode);
-    try {
-      window.localStorage.setItem(VIEW_MODE_KEY, mode);
-    } catch {
-      // ignore storage errors
-    }
+    setProfileViewMode(useProfileStore.getState().activeProfileId, mode);
   }, []);
+
+  // Drive Pomodoro clock from App (based on endsAt timestamp, ticks every 500ms for accuracy)
+  useEffect(() => {
+    if (!pomodoro.isActive) return;
+    tickPomodoro();
+    const interval = window.setInterval(() => {
+      tickPomodoro();
+    }, 500);
+    return () => window.clearInterval(interval);
+  }, [pomodoro.isActive, tickPomodoro]);
+
+  // Auto-Resume: save notes, video positions, and active state regularly & on pagehide
+  useEffect(() => {
+    if (!activeProfileId) return;
+
+    const flushAll = () => {
+      window.dispatchEvent(new Event('genztv:flush-save'));
+      const prod = useProductivityStore.getState();
+      if (prod.pomodoro.isActive && typeof prod.pomodoro.endsAt === 'number') {
+        prod.tickPomodoro();
+      }
+    };
+
+    const interval = window.setInterval(flushAll, 10000);
+    window.addEventListener('pagehide', flushAll);
+    return () => {
+      window.clearInterval(interval);
+      window.removeEventListener('pagehide', flushAll);
+    };
+  }, [activeProfileId]);
+
+  // Focus Lock: auto-enter fullscreen when a focus timer starts
+  useEffect(() => {
+    const wasLocked = prevFocusLockedRef.current;
+    prevFocusLockedRef.current = isFocusLocked;
+    if (isFocusLocked && !wasLocked && !document.fullscreenElement) {
+      document.documentElement.requestFullscreen().catch(() => {
+        // Browsers may block fullscreen without a direct user gesture;
+        // the "Return to focus" overlay will offer a click button instead.
+      });
+    }
+  }, [isFocusLocked]);
+
+  // Focus Lock: warn before closing or reloading tab
+  useEffect(() => {
+    if (!isFocusLocked) return;
+    const handleBeforeUnload = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = '';
+    };
+    window.addEventListener('beforeunload', handleBeforeUnload);
+    return () => window.removeEventListener('beforeunload', handleBeforeUnload);
+  }, [isFocusLocked]);
+
+  // Tab-Switch Penalty: pause timer and log a distraction when leaving tab during focus
+  useEffect(() => {
+    const handleVisibilityChange = () => {
+      if (document.hidden) {
+        if (isFocusLockedRef.current && tabLeftAtRef.current === null) {
+          tabLeftAtRef.current = Date.now();
+          pausePomodoro();
+          logDistraction();
+        }
+      } else if (tabLeftAtRef.current !== null) {
+        const awaySeconds = Math.max(0, Math.round((Date.now() - tabLeftAtRef.current) / 1000));
+        tabLeftAtRef.current = null;
+        setTabSwitchAwaySeconds(awaySeconds);
+      }
+    };
+
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    return () => document.removeEventListener('visibilitychange', handleVisibilityChange);
+  }, [pausePomodoro, logDistraction]);
 
   useEffect(() => {
     const handleFullscreenChange = () => {
@@ -69,9 +171,10 @@ function App() {
     setViewMode('landing');
   }, [setViewMode]);
 
-  // Check URL hash for shared workspaces on mount
+  // Check URL hash for shared workspaces on mount (only once a profile is active)
   useEffect(() => {
     const handleHash = () => {
+      if (!activeProfileId) return;
       const hash = window.location.hash;
       if (hash && hash.startsWith('#layout=')) {
         const layoutHash = hash.replace('#layout=', '');
@@ -89,7 +192,7 @@ function App() {
     handleHash();
     window.addEventListener('hashchange', handleHash);
     return () => window.removeEventListener('hashchange', handleHash);
-  }, [importWorkspaceFromHash, setViewMode]);
+  }, [activeProfileId, importWorkspaceFromHash, setViewMode]);
 
   // Keyboard shortcut listener
   useEffect(() => {
@@ -151,10 +254,15 @@ function App() {
     setViewMode('dashboard');
   };
 
+  // Show Local Profile Gate when logged out
+  if (!activeProfileId || !activeProfile) {
+    return <ProfileGate />;
+  }
+
   // RENDER LANDING PAGE VIEWPORT
   if (viewMode === 'landing') {
     return (
-      <div className="min-h-screen bg-[#07070a] text-aether-text flex flex-col font-sans select-none overflow-y-auto">
+      <div key={activeProfileId} className="min-h-screen bg-[#07070a] text-aether-text flex flex-col font-sans select-none overflow-y-auto">
         {/* Animated ambient gradient background shapes */}
         <div className="absolute inset-0 overflow-hidden pointer-events-none z-0">
           <div className="absolute top-[-10%] left-[-10%] w-[50%] h-[50%] rounded-full bg-aether-primary/5 blur-[120px] animate-pulse" />
@@ -171,12 +279,22 @@ function App() {
               genZtv
             </span>
           </div>
-          <button
-            onClick={handleStartFree}
-            className="px-5 py-2 text-xs font-bold rounded-[4px] bg-aether-primary text-white hover:bg-aether-primary-hover hover:shadow-lg hover:shadow-aether-primary/25 transition-all hover:scale-[1.02] active:scale-[0.98]"
-          >
-            Launch Canvas
-          </button>
+          <div className="flex items-center gap-2">
+            <button
+              onClick={logout}
+              className="px-3 py-2 text-xs font-semibold rounded-[4px] bg-white/5 border border-aether-border/20 text-aether-muted hover:text-aether-text hover:bg-white/10 transition-all flex items-center gap-1.5"
+              title={`Log out of ${activeProfile.name}`}
+            >
+              <LogOut className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">{activeProfile.name}</span>
+            </button>
+            <button
+              onClick={handleStartFree}
+              className="px-5 py-2 text-xs font-bold rounded-[4px] bg-aether-primary text-white hover:bg-aether-primary-hover hover:shadow-lg hover:shadow-aether-primary/25 transition-all hover:scale-[1.02] active:scale-[0.98]"
+            >
+              Launch Canvas
+            </button>
+          </div>
         </nav>
 
         {/* Hero Section */}
@@ -510,6 +628,7 @@ function App() {
   // RENDER CANVAS DASHBOARD VIEWPORT
   return (
     <div 
+      key={activeProfileId}
       className={`h-screen w-screen flex flex-col overflow-hidden font-sans select-none text-aether-text relative bg-transparent`}
     >
       {/* Play background media globally under full screen layout */}
@@ -547,18 +666,122 @@ function App() {
         )}
       </div>
 
-      {/* Floating Exit Fullscreen FAB when in focus mode */}
+      {/* Floating Exit Fullscreen FAB (plus live timer badge when focus lock is active) */}
       {isFullscreen && (
-        <button
-          onClick={toggleFullscreen}
-          className="fixed bottom-4 right-4 z-50 p-2.5 rounded-full bg-black/60 hover:bg-black/85 border border-white/15 text-aether-text hover:text-aether-primary transition-all shadow-lg hover:scale-110 active:scale-95 group flex items-center gap-1.5 cursor-pointer backdrop-blur-sm pointer-events-auto"
-          title="Exit Fullscreen Mode (F)"
-        >
-          <Minimize2 className="w-4 h-4" />
-          <span className="text-[10px] uppercase font-bold tracking-wider opacity-0 group-hover:opacity-100 max-w-0 group-hover:max-w-[100px] transition-all duration-300 overflow-hidden whitespace-nowrap">
-            Exit Focus
-          </span>
-        </button>
+        <div className="fixed bottom-4 right-4 z-50 flex items-center gap-2 pointer-events-auto">
+          {isFocusLocked && (
+            <div className="flex items-center gap-2 px-3 py-2 rounded-full bg-black/75 border border-aether-primary/40 text-aether-primary font-mono text-xs font-bold backdrop-blur-sm shadow-lg">
+              <Lock className="w-3.5 h-3.5" />
+              <span>{formatTimer(pomodoro.duration)}</span>
+              <button
+                onClick={pausePomodoro}
+                className="p-1 rounded-full hover:bg-white/10 text-aether-text hover:text-aether-primary transition-colors"
+                title="Pause Focus Timer"
+              >
+                <Pause className="w-3 h-3" />
+              </button>
+            </div>
+          )}
+          <button
+            onClick={toggleFullscreen}
+            className="p-2.5 rounded-full bg-black/60 hover:bg-black/85 border border-white/15 text-aether-text hover:text-aether-primary transition-all shadow-lg hover:scale-110 active:scale-95 group flex items-center gap-1.5 cursor-pointer backdrop-blur-sm"
+            title="Exit Fullscreen Mode (F)"
+          >
+            <Minimize2 className="w-4 h-4" />
+            <span className="text-[10px] uppercase font-bold tracking-wider opacity-0 group-hover:opacity-100 max-w-0 group-hover:max-w-[100px] transition-all duration-300 overflow-hidden whitespace-nowrap">
+              Exit Focus
+            </span>
+          </button>
+        </div>
+      )}
+
+      {/* Tab-Switch Penalty overlay on return */}
+      {tabSwitchAwaySeconds !== null && (
+        <div className="fixed inset-0 z-[110] bg-black/80 backdrop-blur-md flex items-center justify-center p-4 select-none">
+          <div className="w-full max-w-sm bg-aether-surface border border-amber-500/40 rounded-xl shadow-2xl p-6 text-center flex flex-col items-center gap-4">
+            <div className="w-12 h-12 rounded-full bg-amber-500/15 border border-amber-500/30 flex items-center justify-center">
+              <AlertTriangle className="w-6 h-6 text-amber-400" />
+            </div>
+            <div>
+              <h2 className="text-base font-bold text-aether-text">Focus Paused — Tab Switch Detected</h2>
+              <p className="text-xs text-aether-muted mt-1 leading-relaxed">
+                Your focus timer was paused and a distraction was logged when you left this tab.
+              </p>
+            </div>
+            <div className="w-full grid grid-cols-2 gap-2 text-xs">
+              <div className="bg-black/25 border border-aether-border/15 rounded-lg p-3">
+                <div className="text-[10px] text-aether-muted uppercase font-mono">Time Away</div>
+                <div className="text-lg font-black font-mono text-amber-400 mt-0.5">
+                  {formatTimeAway(tabSwitchAwaySeconds)}
+                </div>
+              </div>
+              <div className="bg-black/25 border border-aether-border/15 rounded-lg p-3">
+                <div className="text-[10px] text-aether-muted uppercase font-mono">Distractions</div>
+                <div className="text-lg font-black font-mono text-aether-text mt-0.5">
+                  {stats.distractions ?? 0}
+                </div>
+              </div>
+            </div>
+            <div className="flex items-center gap-2 w-full">
+              <button
+                onClick={() => {
+                  setTabSwitchAwaySeconds(null);
+                  if (pomodoro.type === 'focus' && !document.fullscreenElement) {
+                    document.documentElement.requestFullscreen().catch(() => {});
+                  }
+                  startPomodoro();
+                }}
+                className="flex-1 py-2.5 px-4 text-xs font-bold rounded-lg bg-aether-primary text-black hover:bg-aether-primary-hover transition-colors flex items-center justify-center gap-1.5"
+              >
+                <Play className="w-3.5 h-3.5 fill-current" /> Resume
+              </button>
+              <button
+                onClick={() => setTabSwitchAwaySeconds(null)}
+                className="py-2.5 px-3 text-xs font-semibold rounded-lg bg-black/30 hover:bg-black/50 border border-aether-border/30 text-aether-text transition-colors"
+              >
+                Stay Paused
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Focus Lock: "Return to focus" overlay if user exits fullscreen during an active focus session */}
+      {isFocusLocked && !isFullscreen && (
+        <div className="fixed inset-0 z-[100] bg-black/80 backdrop-blur-md flex items-center justify-center p-4 select-none">
+          <div className="w-full max-w-sm bg-aether-surface border border-aether-primary/40 rounded-xl shadow-2xl p-6 text-center flex flex-col items-center gap-4">
+            <div className="w-12 h-12 rounded-full bg-aether-primary/15 border border-aether-primary/30 flex items-center justify-center">
+              <Lock className="w-6 h-6 text-aether-primary" />
+            </div>
+            <div>
+              <h2 className="text-base font-bold text-aether-text">Return to Focus</h2>
+              <p className="text-xs text-aether-muted mt-1 leading-relaxed">
+                Your focus session is still running. Re-enter fullscreen to stay locked in, or pause the timer to unlock your canvas.
+              </p>
+            </div>
+            <div className="text-3xl font-black font-mono text-aether-primary tracking-wider">
+              {formatTimer(pomodoro.duration)}
+            </div>
+            <div className="flex items-center gap-2 w-full">
+              <button
+                onClick={() => {
+                  document.documentElement.requestFullscreen().catch((err) => {
+                    console.error("Error re-entering fullscreen:", err);
+                  });
+                }}
+                className="flex-1 py-2.5 px-4 text-xs font-bold rounded-lg bg-aether-primary text-black hover:bg-aether-primary-hover transition-colors flex items-center justify-center gap-1.5"
+              >
+                <Maximize2 className="w-3.5 h-3.5" /> Return to Focus
+              </button>
+              <button
+                onClick={pausePomodoro}
+                className="py-2.5 px-3 text-xs font-semibold rounded-lg bg-black/30 hover:bg-black/50 border border-aether-border/30 text-aether-text transition-colors flex items-center gap-1.5"
+              >
+                <Pause className="w-3.5 h-3.5" /> Pause
+              </button>
+            </div>
+          </div>
+        </div>
       )}
 
       {/* Overlay modals */}

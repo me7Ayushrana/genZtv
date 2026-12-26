@@ -2,6 +2,7 @@ import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import type { Theme, ThemeColors } from '../types';
 import { useWorkspaceStore } from './useWorkspace';
+import { createProfileScopedStorage } from '../utils/profileStorage';
 
 // Pre-defined high-quality system themes
 export const SYSTEM_THEMES: Theme[] = [
@@ -399,6 +400,7 @@ export const useThemeStore = create<ThemeState>()(
     }),
     {
       name: 'aetherdeck-theme-storage',
+      storage: createProfileScopedStorage('theme-storage'),
       version: 2,
       onRehydrateStorage: () => (state) => {
         // Apply theme immediately after localStorage rehydrates
@@ -410,3 +412,11 @@ export const useThemeStore = create<ThemeState>()(
     }
   )
 );
+
+export const resetThemeInMemory = () => {
+  useThemeStore.setState({
+    themes: SYSTEM_THEMES,
+    activeThemeId: 'clean-light',
+    customCSS: '',
+  });
+};

@@ -2,6 +2,7 @@ import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import type { Tile, Workspace, TileType, BackgroundSettings } from '../types';
 import { useThemeStore } from './useTheme';
+import { createProfileScopedStorage } from '../utils/profileStorage';
 
 interface WorkspaceState {
   workspaces: Workspace[];
@@ -490,6 +491,7 @@ export const useWorkspaceStore = create<WorkspaceState>()(
     }),
     {
       name: 'aetherdeck-workspace-storage',
+      storage: createProfileScopedStorage('workspace-storage'),
       version: 8,
       migrate: (persistedState: any, fromVersion: number) => {
         // Migration for v6 and below
@@ -540,3 +542,21 @@ export const useWorkspaceStore = create<WorkspaceState>()(
     }
   )
 );
+
+const cloneDefaultWorkspaces = (): Workspace[] =>
+  DEFAULT_WORKSPACES.map((ws) => ({
+    ...ws,
+    bgSettings: ws.bgSettings ? { ...ws.bgSettings } : { ...defaultBgSettings },
+    tiles: ws.tiles.map((t) => ({ ...t, settings: { ...t.settings } })),
+    createdAt: Date.now(),
+    updatedAt: Date.now(),
+  }));
+
+export const resetWorkspaceInMemory = () => {
+  useWorkspaceStore.setState({
+    workspaces: cloneDefaultWorkspaces(),
+    activeWorkspaceId: 'study-workspace',
+    zoom: 1.0,
+    panOffset: { x: 0, y: 0 },
+  });
+};

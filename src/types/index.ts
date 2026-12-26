@@ -98,6 +98,7 @@ export interface PomodoroState {
   type: 'focus' | 'shortBreak' | 'longBreak';
   duration: number; // seconds remaining
   totalDuration: number; // seconds configured
+  endsAt?: number | null; // epoch ms when the running timer completes
 }
 
 export interface WatchHistory {
@@ -115,6 +116,7 @@ export interface WatchStats {
   peakHours: Record<number, number>; // hour (0-23) -> counts
   streak: number;
   lastWatchedDate: string; // YYYY-MM-DD
+  distractions?: number; // tab-switch distractions logged during focus sessions
 }
 
 export interface User {

@@ -1,9 +1,10 @@
 import React, { useState } from 'react';
 import { useWorkspaceStore } from '../store/useWorkspace';
+import { useProductivityStore } from '../store/useProductivity';
 import type { TileType } from '../types';
 import { 
   Folder, Plus, Trash2, Film, FileText, Globe, 
-  Image, Music, ChevronLeft, ChevronRight 
+  Image, Music, ChevronLeft, ChevronRight, Lock 
 } from 'lucide-react';
 
 interface SidebarProps {
@@ -20,6 +21,8 @@ export const Sidebar: React.FC<SidebarProps> = ({ isOpen, onToggle }) => {
     deleteWorkspace,
     addTile
   } = useWorkspaceStore();
+  const pomodoro = useProductivityStore((state) => state.pomodoro);
+  const isFocusLocked = pomodoro.isActive && pomodoro.type === 'focus';
 
   const [newWSName, setNewWSName] = useState('');
 
@@ -132,8 +135,13 @@ export const Sidebar: React.FC<SidebarProps> = ({ isOpen, onToggle }) => {
       <div className="p-3 border-t border-aether-border/10 flex flex-col gap-2 bg-black/15">
         {isOpen ? (
           <div className="flex flex-col gap-2">
-            <span className="text-[10px] font-bold text-aether-muted tracking-wider uppercase px-1">
-              Add Content
+            <span className="text-[10px] font-bold text-aether-muted tracking-wider uppercase px-1 flex items-center justify-between">
+              <span>Add Content</span>
+              {isFocusLocked && (
+                <span className="text-[9px] text-aether-primary flex items-center gap-1 normal-case tracking-normal">
+                  <Lock className="w-2.5 h-2.5" /> Locked
+                </span>
+              )}
             </span>
             <div className="grid grid-cols-1 gap-1">
               {contentTypes.map((item) => {
@@ -141,10 +149,18 @@ export const Sidebar: React.FC<SidebarProps> = ({ isOpen, onToggle }) => {
                 return (
                   <button
                     key={item.type}
-                    onClick={() => addTile(item.type)}
-                    className="w-full flex items-center gap-2.5 p-2 rounded-lg text-left text-xs text-aether-text hover:bg-white/5 border border-transparent hover:border-aether-border/20 transition-all"
+                    onClick={() => {
+                      if (!isFocusLocked) addTile(item.type);
+                    }}
+                    disabled={isFocusLocked}
+                    title={isFocusLocked ? 'Locked during focus session' : `Add ${item.label}`}
+                    className={`w-full flex items-center gap-2.5 p-2 rounded-lg text-left text-xs border border-transparent transition-all ${
+                      isFocusLocked
+                        ? 'text-aether-muted/40 cursor-not-allowed'
+                        : 'text-aether-text hover:bg-white/5 hover:border-aether-border/20'
+                    }`}
                   >
-                    <Icon className="w-4 h-4 text-aether-primary flex-shrink-0" />
+                    <Icon className={`w-4 h-4 flex-shrink-0 ${isFocusLocked ? 'text-aether-muted/40' : 'text-aether-primary'}`} />
                     <div className="truncate">
                       <div className="font-semibold truncate">{item.label}</div>
                       <div className="text-[9px] text-aether-muted truncate leading-none mt-0.5">{item.desc}</div>
@@ -161,9 +177,16 @@ export const Sidebar: React.FC<SidebarProps> = ({ isOpen, onToggle }) => {
               return (
                 <button
                   key={item.type}
-                  onClick={() => addTile(item.type)}
-                  className="p-2 rounded-lg hover:bg-white/5 text-aether-muted hover:text-aether-primary transition-all"
-                  title={`Add ${item.label}`}
+                  onClick={() => {
+                    if (!isFocusLocked) addTile(item.type);
+                  }}
+                  disabled={isFocusLocked}
+                  className={`p-2 rounded-lg transition-all ${
+                    isFocusLocked
+                      ? 'text-aether-muted/30 cursor-not-allowed'
+                      : 'hover:bg-white/5 text-aether-muted hover:text-aether-primary'
+                  }`}
+                  title={isFocusLocked ? 'Locked during focus session' : `Add ${item.label}`}
                 >
                   <Icon className="w-4 h-4" />
                 </button>

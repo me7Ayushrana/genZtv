@@ -62,6 +62,7 @@ export const YoutubePlayer: React.FC<YoutubePlayerProps> = ({ tile }) => {
   const isAudioOnlyRef = useRef<boolean>(tile.settings.audioOnly ?? false);
   const currentTimeRef = useRef<number>(0);
   const durationRef = useRef<number>(0);
+  const hasRestoredPosRef = useRef<boolean>(false);
 
   const [isPlaying, setIsPlaying] = useState(false);
   const [duration, setDuration] = useState(0);
@@ -166,6 +167,7 @@ export const YoutubePlayer: React.FC<YoutubePlayerProps> = ({ tile }) => {
     if (!videoId || !shadowHostRef.current) return;
 
     let destroyed = false;
+    hasRestoredPosRef.current = false;
 
     // Setup Shadow DOM
     if (!shadowRootRef.current) {
@@ -245,6 +247,15 @@ export const YoutubePlayer: React.FC<YoutubePlayerProps> = ({ tile }) => {
               }
               player.setPlaybackRate(speedRef.current);
               setDuration(player.getDuration());
+
+              // Restore last saved playback position for auto-resume
+              const savedPos = tile.settings.currentTime ?? 0;
+              if (savedPos > 1 && typeof player.seekTo === 'function') {
+                player.seekTo(savedPos, true);
+                setCurrentTime(savedPos);
+              }
+              hasRestoredPosRef.current = true;
+
               // Auto-play the video
               player.playVideo();
               
@@ -266,7 +277,13 @@ export const YoutubePlayer: React.FC<YoutubePlayerProps> = ({ tile }) => {
                   privacyShieldRef.current.style.pointerEvents = 'none';
                   setIsPlaying(true);
                 } else {
-                  // Buffer/Pause/Ended states
+                  // Buffer/Pause/Ended states — persist exact playback position immediately
+                  if (hasRestoredPosRef.current && typeof event.target?.getCurrentTime === 'function') {
+                    const t = event.target.getCurrentTime();
+                    if (typeof t === 'number' && !isNaN(t) && t >= 0) {
+                      updateTileSettings(tile.id, { currentTime: Math.floor(t) });
+                    }
+                  }
                   privacyShieldRef.current.style.opacity = '1';
                   privacyShieldRef.current.style.pointerEvents = 'auto';
                   setIsPlaying(false);
@@ -294,6 +311,37 @@ export const YoutubePlayer: React.FC<YoutubePlayerProps> = ({ tile }) => {
       playerRef.current = null;
     };
   }, [videoId]);
+
+  // Persist playback position regularly, on pagehide, on flush event, and on unmount
+  useEffect(() => {
+    const savePlaybackPosition = () => {
+      if (!hasRestoredPosRef.current) return;
+      if (playerRef.current && typeof playerRef.current.getCurrentTime === 'function') {
+        try {
+          const t = playerRef.current.getCurrentTime();
+          if (typeof t === 'number' && !isNaN(t) && t >= 0) {
+            updateTileSettings(tile.id, { currentTime: Math.floor(t) });
+          }
+        } catch {
+          // player might already be destroyed
+        }
+      }
+    };
+
+    const interval = window.setInterval(() => {
+      if (isPlayingRef.current) savePlaybackPosition();
+    }, 5000);
+
+    window.addEventListener('pagehide', savePlaybackPosition);
+    window.addEventListener('genztv:flush-save', savePlaybackPosition);
+
+    return () => {
+      window.clearInterval(interval);
+      window.removeEventListener('pagehide', savePlaybackPosition);
+      window.removeEventListener('genztv:flush-save', savePlaybackPosition);
+      savePlaybackPosition();
+    };
+  }, [tile.id, updateTileSettings]);
 
   // Sync seek and watch metrics loops
   useEffect(() => {

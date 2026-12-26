@@ -1,5 +1,6 @@
 import React, { useRef, useState, useEffect } from 'react';
 import { useWorkspaceStore } from '../../store/useWorkspace';
+import { useProductivityStore } from '../../store/useProductivity';
 import { TileWrapper } from './TileWrapper';
 import { YoutubePlayer } from '../players/YoutubePlayer';
 import { PDFViewer } from '../viewers/PDFViewer';
@@ -25,6 +26,8 @@ export const Stage: React.FC = () => {
   } = useWorkspaceStore();
 
   const activeWS = workspaces.find((w) => w.id === activeWorkspaceId);
+  const pomodoro = useProductivityStore((state) => state.pomodoro);
+  const isFocusLocked = pomodoro.isActive && pomodoro.type === 'focus';
   const containerRef = useRef<HTMLDivElement>(null);
   const [activeTileId, setActiveTileId] = useState<string | null>(null);
   const [isPanning, setIsPanning] = useState(false);
@@ -226,14 +229,30 @@ export const Stage: React.FC = () => {
               </p>
               <div className="flex flex-wrap gap-2 justify-center">
                 <button
-                  onClick={() => addTile('video', 'https://www.youtube.com/watch?v=jfKfPfyJRdk')}
-                  className="px-3 py-1.5 rounded-lg bg-aether-primary/10 border border-aether-primary/30 text-aether-primary text-xs hover:bg-aether-primary/20 transition-all font-medium"
+                  onClick={() => {
+                    if (!isFocusLocked) addTile('video', 'https://www.youtube.com/watch?v=jfKfPfyJRdk');
+                  }}
+                  disabled={isFocusLocked}
+                  title={isFocusLocked ? 'Locked during focus session' : 'Add sample video'}
+                  className={`px-3 py-1.5 rounded-lg border text-xs transition-all font-medium ${
+                    isFocusLocked
+                      ? 'bg-black/20 border-aether-border/20 text-aether-muted/40 cursor-not-allowed'
+                      : 'bg-aether-primary/10 border-aether-primary/30 text-aether-primary hover:bg-aether-primary/20'
+                  }`}
                 >
                   + Add Sample Video
                 </button>
                 <button
-                  onClick={() => addTile('note')}
-                  className="px-3 py-1.5 rounded-lg bg-aether-surface border border-aether-border/30 text-aether-text text-xs hover:bg-white/5 transition-all font-medium"
+                  onClick={() => {
+                    if (!isFocusLocked) addTile('note');
+                  }}
+                  disabled={isFocusLocked}
+                  title={isFocusLocked ? 'Locked during focus session' : 'Add notes block'}
+                  className={`px-3 py-1.5 rounded-lg border text-xs transition-all font-medium ${
+                    isFocusLocked
+                      ? 'bg-black/20 border-aether-border/20 text-aether-muted/40 cursor-not-allowed'
+                      : 'bg-aether-surface border-aether-border/30 text-aether-text hover:bg-white/5'
+                  }`}
                 >
                   + Add Notes Block
                 </button>

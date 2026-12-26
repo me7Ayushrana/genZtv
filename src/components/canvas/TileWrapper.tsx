@@ -1,7 +1,8 @@
 import React, { useRef, useState } from 'react';
 import type { Tile } from '../../types';
 import { useWorkspaceStore } from '../../store/useWorkspace';
-import { X, Move } from 'lucide-react';
+import { useProductivityStore } from '../../store/useProductivity';
+import { X, Move, Lock } from 'lucide-react';
 
 interface TileWrapperProps {
   tile: Tile;
@@ -19,8 +20,11 @@ export const TileWrapper: React.FC<TileWrapperProps> = ({
   children
 }) => {
   const { updateTilePosition, removeTile, zoom } = useWorkspaceStore();
+  const pomodoro = useProductivityStore((state) => state.pomodoro);
+  const isFocusLocked = pomodoro.isActive && pomodoro.type === 'focus';
   const wrapperRef = useRef<HTMLDivElement>(null);
   const [isDragging, setIsDragging] = useState(false);
+  const [isResizing, setIsResizing] = useState(false);
 
   // Position/size styles
   const style: React.CSSProperties = {
@@ -34,7 +38,7 @@ export const TileWrapper: React.FC<TileWrapperProps> = ({
 
   // Custom Pointer-Event drag handler
   const handleDragStart = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (layoutMode !== 'freeform' || (e.target as HTMLElement).closest('.tile-action-btn')) return;
+    if (isFocusLocked || layoutMode !== 'freeform' || (e.target as HTMLElement).closest('.tile-action-btn')) return;
     
     e.preventDefault();
     onSelect();
@@ -83,9 +87,11 @@ export const TileWrapper: React.FC<TileWrapperProps> = ({
 
   // Custom Pointer-Event resize handler
   const handleResizeStart = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (isFocusLocked) return;
     e.preventDefault();
     e.stopPropagation();
     onSelect();
+    setIsResizing(true);
 
     const startX = e.clientX;
     const startY = e.clientY;
@@ -123,6 +129,7 @@ export const TileWrapper: React.FC<TileWrapperProps> = ({
     };
 
     const handlePointerUp = () => {
+      setIsResizing(false);
       window.removeEventListener('pointermove', handlePointerMove);
       window.removeEventListener('pointerup', handlePointerUp);
     };
@@ -166,32 +173,43 @@ export const TileWrapper: React.FC<TileWrapperProps> = ({
       <div
         onPointerDown={handleDragStart}
         className={`flex items-center justify-between px-3 py-2 border-b border-aether-border/30 bg-black/25 text-xs text-aether-text font-medium select-none ${
-          layoutMode === 'freeform' ? 'cursor-grab active:cursor-grabbing' : ''
+          layoutMode === 'freeform' && !isFocusLocked ? 'cursor-grab active:cursor-grabbing' : ''
         }`}
       >
         <div className="flex items-center gap-2 truncate">
-          {layoutMode === 'freeform' && <Move className="w-3.5 h-3.5 text-aether-muted flex-shrink-0" />}
+          {isFocusLocked ? (
+            <Lock className="w-3 h-3 text-aether-primary/70 flex-shrink-0" />
+          ) : (
+            layoutMode === 'freeform' && <Move className="w-3.5 h-3.5 text-aether-muted flex-shrink-0" />
+          )}
           <span className="truncate">{tile.title}</span>
         </div>
         
         <div className="flex items-center gap-1.5 ml-2 flex-shrink-0">
           <button
-            onClick={() => removeTile(tile.id)}
-            title="Close tile"
-            className="tile-action-btn p-1 rounded hover:bg-white/10 text-aether-muted hover:text-red-400 transition-colors"
+            onClick={() => {
+              if (!isFocusLocked) removeTile(tile.id);
+            }}
+            disabled={isFocusLocked}
+            title={isFocusLocked ? "Locked during focus session" : "Close tile"}
+            className={`tile-action-btn p-1 rounded transition-colors ${
+              isFocusLocked
+                ? 'text-aether-muted/40 cursor-not-allowed'
+                : 'hover:bg-white/10 text-aether-muted hover:text-red-400'
+            }`}
           >
             <X className="w-3.5 h-3.5" />
           </button>
         </div>
       </div>
 
-      {/* Content Container */}
-      <div className="flex-1 min-h-0 relative bg-black/40">
+      {/* Content Container (disable iframe pointer capture while dragging/resizing) */}
+      <div className={`flex-1 min-h-0 relative bg-black/40 ${isDragging || isResizing ? 'pointer-events-none' : ''}`}>
         {children}
       </div>
 
-      {/* Custom Resize Handle (Freeform Mode only) */}
-      {layoutMode === 'freeform' && (
+      {/* Custom Resize Handle (Freeform Mode only, hidden during focus lock) */}
+      {layoutMode === 'freeform' && !isFocusLocked && (
         <div
           onPointerDown={handleResizeStart}
           className="absolute bottom-1 right-1 w-3.5 h-3.5 cursor-se-resize flex items-end justify-end group z-30"

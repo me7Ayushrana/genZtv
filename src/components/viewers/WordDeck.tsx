@@ -138,18 +138,55 @@ export const WordDeck: React.FC<WordDeckProps> = ({ initialHtml, onSave }) => {
     focusBarTimeoutRef.current = setTimeout(() => setFocusBarVisible(false), 2000);
   }, []);
 
-  // Sync / Auto-Save logic (30 second debounce)
+  // Keep latest refs so pagehide / unmount / periodic flush never write stale HTML
+  const latestHtmlRef = useRef<string>(html);
+  const saveStatusRef = useRef<'saved' | 'saving' | 'unsaved'>(saveStatus);
+  const onSaveRef = useRef(onSave);
+
   useEffect(() => {
+    latestHtmlRef.current = html;
+  }, [html]);
+
+  useEffect(() => {
+    saveStatusRef.current = saveStatus;
+  }, [saveStatus]);
+
+  useEffect(() => {
+    onSaveRef.current = onSave;
+  }, [onSave]);
+
+  const flushSave = useCallback(() => {
+    if (saveStatusRef.current === 'unsaved') {
+      const content = editorRef.current ? editorRef.current.innerHTML : latestHtmlRef.current;
+      latestHtmlRef.current = content;
+      onSaveRef.current(content);
+      saveStatusRef.current = 'saved';
+      setSaveStatus('saved');
+    }
+  }, []);
+
+  // Sync / Auto-Save logic (fast 1.5s debounce + flush on pagehide/unmount/periodic event)
+  useEffect(() => {
+    if (saveStatus !== 'unsaved') return;
     const timer = setTimeout(() => {
-      if (saveStatus === 'unsaved') {
-        setSaveStatus('saving');
-        onSave(html);
-        setTimeout(() => setSaveStatus('saved'), 500);
-      }
-    }, 30000);
+      setSaveStatus('saving');
+      onSaveRef.current(html);
+      saveStatusRef.current = 'saved';
+      setTimeout(() => setSaveStatus('saved'), 250);
+    }, 1500);
 
     return () => clearTimeout(timer);
   }, [html, saveStatus]);
+
+  useEffect(() => {
+    window.addEventListener('pagehide', flushSave);
+    window.addEventListener('genztv:flush-save', flushSave);
+    return () => {
+      window.removeEventListener('pagehide', flushSave);
+      window.removeEventListener('genztv:flush-save', flushSave);
+      flushSave();
+    };
+  }, [flushSave]);
 
   // Command executor for toolbar
   const handleCommand = (command: string, value: string = '') => {

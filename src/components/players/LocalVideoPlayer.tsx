@@ -1,6 +1,7 @@
-import React, { useState, useRef } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import type { Tile } from '../../types';
 import { useWorkspaceStore } from '../../store/useWorkspace';
+import { saveFileBlob, getFileBlob, deleteFileBlob } from '../../utils/db';
 import { Film, Upload, RefreshCw } from 'lucide-react';
 
 interface LocalVideoPlayerProps {
@@ -8,11 +9,82 @@ interface LocalVideoPlayerProps {
 }
 
 export const LocalVideoPlayer: React.FC<LocalVideoPlayerProps> = ({ tile }) => {
-  const { updateTile } = useWorkspaceStore();
+  const { updateTile, updateTileSettings } = useWorkspaceStore();
   const [isLoaded, setIsLoaded] = useState(!!tile.contentUrl);
+  const [videoSrc, setVideoSrc] = useState<string>(
+    tile.contentUrl && !tile.contentUrl.startsWith('local-file:') ? tile.contentUrl : ''
+  );
   const videoRef = useRef<HTMLVideoElement>(null);
+  const hasRestoredPosRef = useRef(false);
 
-  const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+  // Load persisted video blob from active profile's IndexedDB
+  useEffect(() => {
+    let objectUrl = '';
+    let cancelled = false;
+    hasRestoredPosRef.current = false;
+
+    const load = async () => {
+      if (!tile.contentUrl) {
+        setVideoSrc('');
+        setIsLoaded(false);
+        return;
+      }
+
+      if (tile.contentUrl.startsWith('local-file:')) {
+        const key = tile.contentUrl.substring('local-file:'.length);
+        const blob = await getFileBlob(key);
+        if (!cancelled) {
+          if (blob) {
+            objectUrl = URL.createObjectURL(blob);
+            setVideoSrc(objectUrl);
+            setIsLoaded(true);
+          } else {
+            setVideoSrc('');
+            setIsLoaded(false);
+          }
+        }
+      } else {
+        setVideoSrc(tile.contentUrl);
+        setIsLoaded(true);
+      }
+    };
+
+    load();
+    return () => {
+      cancelled = true;
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
+    };
+  }, [tile.id, tile.contentUrl]);
+
+  // Persist playback position regularly, on pause, pagehide, flush event, and unmount
+  useEffect(() => {
+    if (!isLoaded || !videoSrc) return;
+
+    const savePosition = () => {
+      const v = videoRef.current;
+      if (!v || isNaN(v.currentTime) || v.currentTime < 0) return;
+      if (!hasRestoredPosRef.current && (tile.settings.currentTime ?? 0) > 1) return;
+      updateTileSettings(tile.id, { currentTime: Math.floor(v.currentTime) });
+    };
+
+    const interval = window.setInterval(() => {
+      if (videoRef.current && !videoRef.current.paused) {
+        savePosition();
+      }
+    }, 5000);
+
+    window.addEventListener('pagehide', savePosition);
+    window.addEventListener('genztv:flush-save', savePosition);
+
+    return () => {
+      window.clearInterval(interval);
+      window.removeEventListener('pagehide', savePosition);
+      window.removeEventListener('genztv:flush-save', savePosition);
+      savePosition();
+    };
+  }, [isLoaded, videoSrc, tile.id, updateTileSettings]);
+
+  const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
 
@@ -21,17 +93,49 @@ export const LocalVideoPlayer: React.FC<LocalVideoPlayerProps> = ({ tile }) => {
       return;
     }
 
-    const localUrl = URL.createObjectURL(file);
-    updateTile(tile.id, { contentUrl: localUrl, title: file.name });
-    setIsLoaded(true);
+    const storageKey = `local-video-${tile.id}`;
+    try {
+      await saveFileBlob(storageKey, file);
+      updateTile(tile.id, { contentUrl: `local-file:${storageKey}`, title: file.name });
+      updateTileSettings(tile.id, { currentTime: 0 });
+      hasRestoredPosRef.current = false;
+      setIsLoaded(true);
+    } catch (err) {
+      console.error('Failed to persist local video:', err);
+      const localUrl = URL.createObjectURL(file);
+      updateTile(tile.id, { contentUrl: localUrl, title: file.name });
+      updateTileSettings(tile.id, { currentTime: 0 });
+      setIsLoaded(true);
+    }
   };
 
-  const resetPlayer = () => {
+  const resetPlayer = async () => {
     if (videoRef.current) {
       videoRef.current.pause();
     }
+    if (tile.contentUrl?.startsWith('local-file:')) {
+      await deleteFileBlob(tile.contentUrl.substring('local-file:'.length));
+    }
     updateTile(tile.id, { contentUrl: '' });
+    updateTileSettings(tile.id, { currentTime: 0 });
+    setVideoSrc('');
     setIsLoaded(false);
+  };
+
+  const handleLoadedMetadata = () => {
+    const v = videoRef.current;
+    const savedTime = tile.settings.currentTime ?? 0;
+    if (v && !hasRestoredPosRef.current && savedTime > 1 && savedTime < (v.duration || Infinity)) {
+      v.currentTime = savedTime;
+      hasRestoredPosRef.current = true;
+    }
+  };
+
+  const handlePause = () => {
+    const v = videoRef.current;
+    if (v && !isNaN(v.currentTime) && v.currentTime >= 0) {
+      updateTileSettings(tile.id, { currentTime: Math.floor(v.currentTime) });
+    }
   };
 
   if (!isLoaded) {
@@ -74,8 +178,10 @@ export const LocalVideoPlayer: React.FC<LocalVideoPlayerProps> = ({ tile }) => {
       <div className="flex-1 min-h-0 relative bg-black flex items-center justify-center">
         <video
           ref={videoRef}
-          src={tile.contentUrl}
+          src={videoSrc}
           controls
+          onLoadedMetadata={handleLoadedMetadata}
+          onPause={handlePause}
           className="w-full h-full object-contain"
         />
       </div>

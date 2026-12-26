@@ -2,7 +2,7 @@ import React from 'react';
 import { useProductivityStore } from '../../store/useProductivity';
 import { formatTime } from '../../utils/urlHelper';
 import { 
-  BarChart2, Flame, Clock, X, Calendar, MonitorPlay 
+  BarChart2, Flame, Clock, X, Calendar, MonitorPlay, AlertTriangle 
 } from 'lucide-react';
 
 interface StatsPanelProps {
@@ -66,7 +66,7 @@ export const StatsPanel: React.FC<StatsPanelProps> = ({ onClose }) => {
         <div className="flex-1 overflow-y-auto p-6 space-y-6 scrollbar-thin select-text">
           
           {/* Top Quick Stats row */}
-          <div className="grid grid-cols-3 gap-4">
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
             {/* Total Duration */}
             <div className="bg-black/20 border border-aether-border/10 p-3 rounded-lg flex flex-col items-center justify-center text-center">
               <Clock className="w-5 h-5 text-aether-primary mb-1 stroke-1" />
@@ -88,6 +88,13 @@ export const StatsPanel: React.FC<StatsPanelProps> = ({ onClose }) => {
               <MonitorPlay className="w-5 h-5 text-aether-primary mb-1 stroke-1" />
               <span className="text-[10px] text-aether-muted uppercase font-mono tracking-wider">Videos Played</span>
               <span className="text-sm font-bold text-aether-text mt-0.5">{stats.videoCount}</span>
+            </div>
+
+            {/* Distractions */}
+            <div className="bg-black/20 border border-aether-border/10 p-3 rounded-lg flex flex-col items-center justify-center text-center">
+              <AlertTriangle className="w-5 h-5 text-amber-400 mb-1 stroke-1" />
+              <span className="text-[10px] text-aether-muted uppercase font-mono tracking-wider">Distractions</span>
+              <span className="text-sm font-bold text-amber-400 mt-0.5">{stats.distractions ?? 0}</span>
             </div>
           </div>
 

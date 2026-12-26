@@ -2,10 +2,11 @@ import React, { useState, useEffect } from 'react';
 import { useWorkspaceStore } from '../store/useWorkspace';
 import { useThemeStore } from '../store/useTheme';
 import { useProductivityStore } from '../store/useProductivity';
+import { useProfileStore } from '../store/useProfile';
 import { 
   Monitor, LayoutGrid, Share2, Play, Pause, 
   RotateCcw, Sparkles, BarChart2, Check, Edit2, Sun, Moon, Timer,
-  Maximize2, Minimize2, Home
+  Maximize2, Minimize2, Home, LogOut
 } from 'lucide-react';
 
 interface HeaderProps {
@@ -35,7 +36,10 @@ export const Header: React.FC<HeaderProps> = ({
   } = useWorkspaceStore();
 
   const { activeThemeId, setActiveTheme, themes } = useThemeStore();
-  const { pomodoro, startPomodoro, pausePomodoro, resetPomodoro, tickPomodoro } = useProductivityStore();
+  const { pomodoro, startPomodoro, pausePomodoro, resetPomodoro } = useProductivityStore();
+  const { profiles, activeProfileId, logout } = useProfileStore();
+  const activeProfile = profiles.find((p) => p.id === activeProfileId);
+  const isFocusLocked = pomodoro.isActive && pomodoro.type === 'focus';
   
   const activeWS = workspaces.find((w) => w.id === activeWorkspaceId);
   const [isEditingName, setIsEditingName] = useState(false);
@@ -49,20 +53,16 @@ export const Header: React.FC<HeaderProps> = ({
     }
   }, [activeWS?.id]);
 
-  // Pomodoro clock tick interval
-  useEffect(() => {
-    let interval: number | null = null;
+  const handleTogglePomodoro = () => {
     if (pomodoro.isActive) {
-      interval = window.setInterval(() => {
-        tickPomodoro();
-      }, 1000);
+      pausePomodoro();
     } else {
-      if (interval) clearInterval(interval);
+      if (pomodoro.type === 'focus' && !document.fullscreenElement) {
+        document.documentElement.requestFullscreen().catch(() => {});
+      }
+      startPomodoro();
     }
-    return () => {
-      if (interval) clearInterval(interval);
-    };
-  }, [pomodoro.isActive]);
+  };
 
   const handleSaveName = () => {
     if (activeWS && nameInput.trim()) {
@@ -226,7 +226,7 @@ export const Header: React.FC<HeaderProps> = ({
           </button>
           <div className="w-[1px] h-3 bg-aether-border/20" />
           <button
-            onClick={pomodoro.isActive ? pausePomodoro : startPomodoro}
+            onClick={handleTogglePomodoro}
             className="text-aether-muted hover:text-aether-primary transition-colors"
           >
             {pomodoro.isActive ? <Pause className="w-3 h-3" /> : <Play className="w-3 h-3 fill-current" />}
@@ -288,6 +288,35 @@ export const Header: React.FC<HeaderProps> = ({
             <Share2 className="w-3.5 h-3.5" />
             <span className="hidden md:inline">{shareCopied ? 'Copied!' : 'Share'}</span>
           </button>
+        )}
+
+        {/* Active Profile & Log Out */}
+        {activeProfile && (
+          <div className="flex items-center gap-1.5 pl-1 border-l border-aether-border/20">
+            <div
+              className="hidden xl:flex items-center gap-1.5 px-2 py-1 rounded bg-black/20 border border-aether-border/10 text-[11px] text-aether-text max-w-[120px]"
+              title={`Active local profile: ${activeProfile.name}`}
+            >
+              <span className="w-4 h-4 rounded-full bg-aether-primary/20 text-aether-primary text-[10px] font-bold flex items-center justify-center flex-shrink-0">
+                {activeProfile.name.charAt(0).toUpperCase()}
+              </span>
+              <span className="truncate">{activeProfile.name}</span>
+            </div>
+            <button
+              onClick={() => {
+                if (!isFocusLocked) logout();
+              }}
+              disabled={isFocusLocked}
+              className={`p-2 rounded border border-aether-border/10 transition-colors ${
+                isFocusLocked
+                  ? 'bg-black/10 text-aether-muted/40 cursor-not-allowed'
+                  : 'bg-black/20 hover:bg-red-500/15 text-aether-muted hover:text-red-400'
+              }`}
+              title={isFocusLocked ? 'Pause focus timer to log out' : `Log out of ${activeProfile.name}`}
+            >
+              <LogOut className="w-4 h-4" />
+            </button>
+          </div>
         )}
       </div>
 

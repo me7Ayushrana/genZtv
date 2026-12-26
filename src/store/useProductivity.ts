@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import type { Bookmark, PomodoroState, WatchStats, WatchHistory } from '../types';
+import { createProfileScopedStorage } from '../utils/profileStorage';
 
 interface ProductivityState {
   // Pomodoro
@@ -21,6 +22,7 @@ interface ProductivityState {
   stats: WatchStats;
   addHistoryLog: (title: string, url: string, duration: number) => void;
   trackWatchSeconds: (seconds: number, category?: string) => void;
+  logDistraction: () => void;
 }
 
 const DEFAULT_STATS: WatchStats = {
@@ -35,7 +37,21 @@ const DEFAULT_STATS: WatchStats = {
   },
   peakHours: {},
   streak: 0,
-  lastWatchedDate: ''
+  lastWatchedDate: '',
+  distractions: 0
+};
+
+const getDefaultDurationForType = (type: PomodoroState['type']): number => {
+  if (type === 'shortBreak') return 5 * 60;
+  if (type === 'longBreak') return 15 * 60;
+  return 25 * 60;
+};
+
+export const getRemainingPomodoroSeconds = (pomodoro: PomodoroState, now = Date.now()): number => {
+  if (pomodoro.isActive && typeof pomodoro.endsAt === 'number') {
+    return Math.max(0, Math.ceil((pomodoro.endsAt - now) / 1000));
+  }
+  return Math.max(0, Math.round(pomodoro.duration));
 };
 
 export const useProductivityStore = create<ProductivityState>()(
@@ -46,34 +62,60 @@ export const useProductivityStore = create<ProductivityState>()(
         isActive: false,
         type: 'focus',
         duration: 25 * 60,
-        totalDuration: 25 * 60
+        totalDuration: 25 * 60,
+        endsAt: null
       },
 
-      startPomodoro: () => set((state) => ({
-        pomodoro: { ...state.pomodoro, isActive: true }
-      })),
+      startPomodoro: () => set((state) => {
+        const remaining =
+          state.pomodoro.duration > 0
+            ? state.pomodoro.duration
+            : getDefaultDurationForType(state.pomodoro.type);
+        const now = Date.now();
+        return {
+          pomodoro: {
+            ...state.pomodoro,
+            isActive: true,
+            duration: remaining,
+            totalDuration: state.pomodoro.duration > 0 ? state.pomodoro.totalDuration : remaining,
+            endsAt: now + remaining * 1000
+          }
+        };
+      }),
 
-      pausePomodoro: () => set((state) => ({
-        pomodoro: { ...state.pomodoro, isActive: false }
-      })),
+      pausePomodoro: () => set((state) => {
+        const remaining = getRemainingPomodoroSeconds(state.pomodoro);
+        return {
+          pomodoro: {
+            ...state.pomodoro,
+            isActive: false,
+            duration: remaining,
+            endsAt: null
+          }
+        };
+      }),
 
       resetPomodoro: () => set((state) => {
-        let duration = 25 * 60;
-        if (state.pomodoro.type === 'shortBreak') duration = 5 * 60;
-        if (state.pomodoro.type === 'longBreak') duration = 15 * 60;
+        const duration = getDefaultDurationForType(state.pomodoro.type);
         return {
           pomodoro: {
             ...state.pomodoro,
             isActive: false,
             duration,
-            totalDuration: duration
+            totalDuration: duration,
+            endsAt: null
           }
         };
       }),
 
       tickPomodoro: () => set((state) => {
         if (!state.pomodoro.isActive) return {};
-        const nextDuration = state.pomodoro.duration - 1;
+        const now = Date.now();
+        const endsAt =
+          typeof state.pomodoro.endsAt === 'number'
+            ? state.pomodoro.endsAt
+            : now + Math.max(0, state.pomodoro.duration) * 1000;
+        const nextDuration = Math.max(0, Math.ceil((endsAt - now) / 1000));
         
         if (nextDuration <= 0) {
           // Play a native sound trigger on completion
@@ -94,7 +136,7 @@ export const useProductivityStore = create<ProductivityState>()(
           }
 
           // Trigger screen notification
-          if (Notification.permission === 'granted') {
+          if (typeof Notification !== 'undefined' && Notification.permission === 'granted') {
             new Notification(
               state.pomodoro.type === 'focus' 
                 ? 'Time to Rest!' 
@@ -118,29 +160,34 @@ export const useProductivityStore = create<ProductivityState>()(
               isActive: false,
               type: nextType,
               duration,
-              totalDuration: duration
+              totalDuration: duration,
+              endsAt: null
             }
           };
+        }
+
+        if (nextDuration === state.pomodoro.duration && endsAt === state.pomodoro.endsAt) {
+          return {};
         }
 
         return {
           pomodoro: {
             ...state.pomodoro,
-            duration: nextDuration
+            duration: nextDuration,
+            endsAt
           }
         };
       }),
 
       setPomodoroType: (type) => set(() => {
-        let duration = 25 * 60;
-        if (type === 'shortBreak') duration = 5 * 60;
-        if (type === 'longBreak') duration = 15 * 60;
+        const duration = getDefaultDurationForType(type);
         return {
           pomodoro: {
             isActive: false,
             type,
             duration,
-            totalDuration: duration
+            totalDuration: duration,
+            endsAt: null
           }
         };
       }),
@@ -224,10 +271,59 @@ export const useProductivityStore = create<ProductivityState>()(
             lastWatchedDate: today
           }
         };
-      })
+      }),
+
+      logDistraction: () => set((state) => ({
+        stats: {
+          ...state.stats,
+          distractions: (state.stats.distractions ?? 0) + 1
+        }
+      }))
     }),
     {
-      name: 'aetherdeck-productivity-storage'
+      name: 'aetherdeck-productivity-storage',
+      storage: createProfileScopedStorage('productivity-storage'),
+      onRehydrateStorage: () => (state) => {
+        // Auto-resume: always restore timer PAUSED with accurate remaining time
+        if (state && (state.pomodoro.isActive || typeof state.pomodoro.endsAt === 'number')) {
+          const remaining = getRemainingPomodoroSeconds(state.pomodoro);
+          state.pomodoro = {
+            ...state.pomodoro,
+            isActive: false,
+            duration: remaining,
+            endsAt: null
+          };
+          queueMicrotask(() => {
+            useProductivityStore.setState((s) => ({
+              pomodoro: {
+                ...s.pomodoro,
+                isActive: false,
+                duration: remaining,
+                endsAt: null
+              }
+            }));
+          });
+        }
+      }
     }
   )
 );
+
+export const resetProductivityInMemory = () => {
+  useProductivityStore.setState({
+    pomodoro: {
+      isActive: false,
+      type: 'focus',
+      duration: 25 * 60,
+      totalDuration: 25 * 60,
+      endsAt: null,
+    },
+    bookmarks: [],
+    history: [],
+    stats: {
+      ...DEFAULT_STATS,
+      categories: { ...DEFAULT_STATS.categories },
+      peakHours: {},
+    },
+  });
+};

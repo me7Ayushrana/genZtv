@@ -85,3 +85,65 @@ export const resolveImageUrl = (url: string): string => {
   
   return url;
 };
+
+/**
+ * Normalizes a user-entered website URL and converts known watch/share links
+ * (YouTube, Vimeo, Loom) into their official iframe-friendly embed URLs.
+ * Returns null if the input is not a valid http/https URL.
+ */
+export const normalizeWebsiteUrl = (raw: string): string | null => {
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+
+  // Reject non-http(s) schemes such as javascript:, data:, file:
+  if (/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(trimmed) && !/^https?:\/\//i.test(trimmed)) {
+    return null;
+  }
+
+  let target = /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
+
+  if (!isValidUrl(target)) {
+    return null;
+  }
+
+  // Must look like a hostname with a dot, localhost, or IPv4 address
+  try {
+    const parsed = new URL(target);
+    const host = parsed.hostname;
+    const looksValidHost =
+      host === 'localhost' ||
+      host.includes('.') ||
+      /^\d{1,3}(\.\d{1,3}){3}$/.test(host);
+    if (!looksValidHost) return null;
+
+    // Convert YouTube watch/shorts/youtu.be links to official embed URL
+    if (/(^|\.)youtube\.com$/i.test(host) || /(^|\.)youtu\.be$/i.test(host)) {
+      if (!parsed.pathname.startsWith('/embed/')) {
+        const ytId = getYoutubeId(target);
+        if (ytId) {
+          return `https://www.youtube.com/embed/${ytId}`;
+        }
+      }
+    }
+
+    // Convert Vimeo video links to player embed URL
+    if (/(^|\.)vimeo\.com$/i.test(host) && !host.startsWith('player.')) {
+      const match = parsed.pathname.match(/^\/(\d+)/);
+      if (match) {
+        return `https://player.vimeo.com/video/${match[1]}`;
+      }
+    }
+
+    // Convert Loom share links to embed URL
+    if (/(^|\.)loom\.com$/i.test(host) && parsed.pathname.startsWith('/share/')) {
+      const id = parsed.pathname.split('/share/')[1]?.split(/[?/]/)[0];
+      if (id) {
+        return `https://www.loom.com/embed/${id}`;
+      }
+    }
+
+    return parsed.toString();
+  } catch {
+    return null;
+  }
+};
