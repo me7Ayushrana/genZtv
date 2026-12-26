@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { useWorkspaceStore } from './store/useWorkspace';
 import { Header } from './components/Header';
 import { Sidebar } from './components/Sidebar';
@@ -9,16 +9,36 @@ import { PomodoroOverlay } from './components/panels/PomodoroOverlay';
 import { BackgroundAtmosphere } from './components/canvas/BackgroundAtmosphere';
 import { Minimize2, Layers, ArrowRight, Play, X, MonitorPlay, Image, FileText, Music, Palette, Timer, Globe } from 'lucide-react';
 
+const VIEW_MODE_KEY = 'aetherdeck-view-mode';
+
+const loadInitialViewMode = (): 'landing' | 'dashboard' => {
+  try {
+    const saved = window.localStorage.getItem(VIEW_MODE_KEY);
+    return saved === 'dashboard' ? 'dashboard' : 'landing';
+  } catch {
+    return 'landing';
+  }
+};
+
 function App() {
   const { importWorkspaceFromHash, workspaces, setActiveWorkspace, activeWorkspaceId } = useWorkspaceStore();
   
-  const [viewMode, setViewMode] = useState<'landing' | 'dashboard'>('landing');
+  const [viewMode, setViewModeState] = useState<'landing' | 'dashboard'>(loadInitialViewMode);
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [forgeOpen, setForgeOpen] = useState(false);
   const [statsOpen, setStatsOpen] = useState(false);
   const [pomodoroOpen, setPomodoroOpen] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [showIntro, setShowIntro] = useState(false);
+
+  const setViewMode = useCallback((mode: 'landing' | 'dashboard') => {
+    setViewModeState(mode);
+    try {
+      window.localStorage.setItem(VIEW_MODE_KEY, mode);
+    } catch {
+      // ignore storage errors
+    }
+  }, []);
 
   useEffect(() => {
     const handleFullscreenChange = () => {
@@ -30,7 +50,7 @@ function App() {
     };
   }, []);
 
-  const toggleFullscreen = () => {
+  const toggleFullscreen = useCallback(() => {
     if (!document.fullscreenElement) {
       document.documentElement.requestFullscreen().catch((err) => {
         console.error("Error entering fullscreen:", err);
@@ -40,7 +60,14 @@ function App() {
         console.error("Error exiting fullscreen:", err);
       });
     }
-  };
+  }, []);
+
+  const handleGoHome = useCallback(() => {
+    if (document.fullscreenElement) {
+      document.exitFullscreen().catch(() => {});
+    }
+    setViewMode('landing');
+  }, [setViewMode]);
 
   // Check URL hash for shared workspaces on mount
   useEffect(() => {
@@ -62,49 +89,54 @@ function App() {
     handleHash();
     window.addEventListener('hashchange', handleHash);
     return () => window.removeEventListener('hashchange', handleHash);
-  }, []);
+  }, [importWorkspaceFromHash, setViewMode]);
 
   // Keyboard shortcut listener
   useEffect(() => {
     const handleShortcuts = (e: KeyboardEvent) => {
-      // Avoid firing when writing in inputs or textareas
-      const tag = document.activeElement?.tagName.toLowerCase();
-      if (tag === 'input' || tag === 'textarea') return;
+      const key = e.key.toLowerCase();
+
+      // In dashboard mode, block Ctrl+R, Cmd+R and F5 (even inside inputs/editors)
+      if (viewMode === 'dashboard') {
+        if (((e.ctrlKey || e.metaKey) && !e.altKey && key === 'r') || e.key === 'F5') {
+          e.preventDefault();
+          return;
+        }
+      }
+
+      // Avoid firing workspace shortcuts when writing in inputs, textareas, or contentEditable
+      const activeEl = document.activeElement as HTMLElement | null;
+      const tag = (activeEl?.tagName || '').toLowerCase();
+      if (tag === 'input' || tag === 'textarea' || activeEl?.isContentEditable) return;
 
       // Ctrl/Cmd + Shift + F: Toggle The Forge
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'f') {
+      if ((e.ctrlKey || e.metaKey) && e.shiftKey && !e.altKey && key === 'f') {
         e.preventDefault();
         setForgeOpen(prev => !prev);
       }
       
       // Ctrl/Cmd + Shift + P: Toggle Pomodoro
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'p') {
+      if ((e.ctrlKey || e.metaKey) && e.shiftKey && !e.altKey && key === 'p') {
         e.preventDefault();
         setPomodoroOpen(prev => !prev);
       }
 
       // Ctrl/Cmd + Shift + S: Toggle Watch Stats
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
+      if ((e.ctrlKey || e.metaKey) && e.shiftKey && !e.altKey && key === 's') {
         e.preventDefault();
         setStatsOpen(prev => !prev);
       }
 
       // F key: Toggle Fullscreen/Focus Mode (YouTube-like)
-      // Skip if user is typing in an input, textarea, or contentEditable element
-      if (!e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'f') {
-        const tag = (document.activeElement?.tagName || '').toLowerCase();
-        const isEditable = tag === 'input' || tag === 'textarea' || 
-          (document.activeElement as HTMLElement)?.isContentEditable;
-        if (!isEditable) {
-          e.preventDefault();
-          toggleFullscreen();
-        }
+      if (!e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey && key === 'f') {
+        e.preventDefault();
+        toggleFullscreen();
       }
     };
 
     window.addEventListener('keydown', handleShortcuts);
     return () => window.removeEventListener('keydown', handleShortcuts);
-  }, [toggleFullscreen]);
+  }, [toggleFullscreen, viewMode]);
 
   const handleStartFree = () => {
     // Select first workspace
@@ -432,7 +464,7 @@ function App() {
                     </div>
                     <h3 className="text-sm font-bold text-aether-text mb-1.5">Style Everything with <span className="text-pink-400">Aether Forge</span></h3>
                     <p className="text-xs text-aether-muted leading-relaxed">
-                      Hit <kbd className="bg-black/50 px-1.5 py-0.5 rounded border border-white/10 font-bold text-pink-400 text-[10px] font-mono">⌘F</kbd> to open <strong className="text-aether-text">The Forge</strong>. Change the primary color, font, panel border style, tile roundness, and more — all live, no reload. Make it yours.
+                      Hit <kbd className="bg-black/50 px-1.5 py-0.5 rounded border border-white/10 font-bold text-pink-400 text-[10px] font-mono">⌘⇧F</kbd> to open <strong className="text-aether-text">The Forge</strong>. Change the primary color, font, panel border style, tile roundness, and more — all live, no reload. Make it yours.
                     </p>
                   </div>
                 </div>
@@ -448,7 +480,7 @@ function App() {
                     </div>
                     <h3 className="text-sm font-bold text-aether-text mb-1.5">Stay in the Zone with <span className="text-orange-400">Focus Tools</span></h3>
                     <p className="text-xs text-aether-muted leading-relaxed">
-                      Press <kbd className="bg-black/50 px-1.5 py-0.5 rounded border border-white/10 font-bold text-orange-400 text-[10px] font-mono">⌘P</kbd> for the <strong className="text-aether-text">Pomodoro Timer</strong> overlay — floating, unobtrusive, always visible. Hit <kbd className="bg-black/50 px-1.5 py-0.5 rounded border border-white/10 font-bold text-orange-400 text-[10px] font-mono">F</kbd> to go <strong className="text-aether-text">Fullscreen Focus Mode</strong> — the UI disappears and only your content remains. Press again to exit.
+                      Press <kbd className="bg-black/50 px-1.5 py-0.5 rounded border border-white/10 font-bold text-orange-400 text-[10px] font-mono">⌘⇧P</kbd> for the <strong className="text-aether-text">Pomodoro Timer</strong> overlay — floating, unobtrusive, always visible. Hit <kbd className="bg-black/50 px-1.5 py-0.5 rounded border border-white/10 font-bold text-orange-400 text-[10px] font-mono">F</kbd> to go <strong className="text-aether-text">Fullscreen Focus Mode</strong> — the UI disappears and only your content remains. Press again to exit.
                     </p>
                   </div>
                 </div>
@@ -486,6 +518,7 @@ function App() {
       {/* Top Header Controls bar */}
       {!isFullscreen && (
         <Header 
+          onGoHome={handleGoHome}
           onOpenStats={() => setStatsOpen(true)}
           onOpenPomodoro={() => setPomodoroOpen(true)}
           onOpenForge={() => setForgeOpen(!forgeOpen)}

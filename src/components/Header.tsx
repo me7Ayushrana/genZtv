@@ -5,10 +5,11 @@ import { useProductivityStore } from '../store/useProductivity';
 import { 
   Monitor, LayoutGrid, Share2, Play, Pause, 
   RotateCcw, Sparkles, BarChart2, Check, Edit2, Sun, Moon, Timer,
-  Maximize2, Minimize2
+  Maximize2, Minimize2, Home
 } from 'lucide-react';
 
 interface HeaderProps {
+  onGoHome: () => void;
   onOpenStats: () => void;
   onOpenPomodoro: () => void;
   onOpenForge: () => void;
@@ -17,6 +18,7 @@ interface HeaderProps {
 }
 
 export const Header: React.FC<HeaderProps> = ({ 
+  onGoHome,
   onOpenStats, 
   onOpenPomodoro, 
   onOpenForge,
@@ -98,8 +100,8 @@ export const Header: React.FC<HeaderProps> = ({
   return (
     <header className="h-16 w-full glass-panel border-b border-aether-border/20 px-6 flex items-center justify-between select-none z-50">
       
-      {/* Left Area: Logo & Workspace Name */}
-      <div className="flex items-center gap-4 min-w-0">
+      {/* Left Area: Logo, Home & Workspace Name */}
+      <div className="flex items-center gap-3 sm:gap-4 min-w-0">
         <div className="flex items-center gap-2 flex-shrink-0">
           <div className="w-8 h-8 rounded-lg bg-gradient-to-tr from-aether-primary to-aether-primary-hover flex items-center justify-center shadow-lg shadow-aether-primary/20">
             <span className="text-black font-black text-sm tracking-tighter">gZ</span>
@@ -108,6 +110,15 @@ export const Header: React.FC<HeaderProps> = ({
             genZtv
           </span>
         </div>
+
+        <button
+          onClick={onGoHome}
+          className="px-2.5 py-1.5 rounded bg-black/20 hover:bg-black/30 border border-aether-border/10 text-aether-muted hover:text-aether-text transition-colors flex items-center gap-1.5 text-xs flex-shrink-0"
+          title="Return to Landing Page"
+        >
+          <Home className="w-3.5 h-3.5" />
+          <span className="hidden md:inline">Home</span>
+        </button>
 
         <div className="h-6 w-[1px] bg-aether-border/20 hidden sm:block" />
 

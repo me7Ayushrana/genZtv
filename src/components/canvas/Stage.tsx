@@ -330,15 +330,15 @@ export const Stage: React.FC = () => {
             </div>
             <div className="flex flex-col gap-1.5">
               <div className="flex items-center gap-3">
-                <kbd className="font-mono text-aether-primary font-bold bg-aether-primary/10 px-1.5 py-0.5 rounded text-[10px]">Ctrl+F</kbd>
+                <kbd className="font-mono text-aether-primary font-bold bg-aether-primary/10 px-1.5 py-0.5 rounded text-[10px]">Ctrl+Shift+F</kbd>
                 <span>Theme Forge</span>
               </div>
               <div className="flex items-center gap-3">
-                <kbd className="font-mono text-aether-primary font-bold bg-aether-primary/10 px-1.5 py-0.5 rounded text-[10px]">Ctrl+P</kbd>
+                <kbd className="font-mono text-aether-primary font-bold bg-aether-primary/10 px-1.5 py-0.5 rounded text-[10px]">Ctrl+Shift+P</kbd>
                 <span>Pomodoro Timer</span>
               </div>
               <div className="flex items-center gap-3">
-                <kbd className="font-mono text-aether-primary font-bold bg-aether-primary/10 px-1.5 py-0.5 rounded text-[10px]">Ctrl+S</kbd>
+                <kbd className="font-mono text-aether-primary font-bold bg-aether-primary/10 px-1.5 py-0.5 rounded text-[10px]">Ctrl+Shift+S</kbd>
                 <span>Watch Stats</span>
               </div>
               <div className="flex items-center gap-3">
