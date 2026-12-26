@@ -165,7 +165,7 @@ export const TileWrapper: React.FC<TileWrapperProps> = ({
       ref={wrapperRef}
       style={style}
       onClick={onSelect}
-      className={`flex flex-col rounded-aether bg-aether-surface overflow-hidden shadow-lg select-none transition-shadow ${getBorderClasses()} ${
+      className={`min-w-0 min-h-0 flex flex-col rounded-aether bg-aether-surface overflow-hidden shadow-lg select-none transition-shadow ${getBorderClasses()} ${
         isDragging ? 'opacity-85 scale-[0.99] cursor-grabbing' : ''
       }`}
     >

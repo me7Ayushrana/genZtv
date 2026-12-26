@@ -10,7 +10,21 @@ import { WebsiteEmbed } from '../viewers/WebsiteEmbed';
 import { LocalVideoPlayer } from '../players/LocalVideoPlayer';
 import { LocalAudioPlayer } from '../players/LocalAudioPlayer';
 import { InteractiveFileViewer } from '../viewers/InteractiveFileViewer';
-import { ZoomIn, ZoomOut, RotateCcw, MonitorPlay, FileText, Keyboard, X } from 'lucide-react';
+import {
+  ZoomIn,
+  ZoomOut,
+  RotateCcw,
+  MonitorPlay,
+  FileText,
+  Keyboard,
+  X,
+  Film,
+  Globe,
+  Image as ImageIcon,
+  Music,
+  Maximize2,
+  LayoutGrid,
+} from 'lucide-react';
 import { AtmosphereController } from './AtmosphereController';
 
 export const Stage: React.FC = () => {
@@ -22,7 +36,8 @@ export const Stage: React.FC = () => {
     panOffset, 
     setPanOffset, 
     resetCanvas,
-    addTile
+    addTile,
+    removeTile
   } = useWorkspaceStore();
 
   const activeWS = workspaces.find((w) => w.id === activeWorkspaceId);
@@ -30,11 +45,40 @@ export const Stage: React.FC = () => {
   const isFocusLocked = pomodoro.isActive && pomodoro.type === 'focus';
   const containerRef = useRef<HTMLDivElement>(null);
   const [activeTileId, setActiveTileId] = useState<string | null>(null);
+  const [isTabView, setIsTabView] = useState(false);
   const [isPanning, setIsPanning] = useState(false);
   const [spacePressed, setSpacePressed] = useState(false);
   const [showShortcuts, setShowShortcuts] = useState(false);
   const shortcutPanelRef = useRef<HTMLDivElement>(null);
   const shortcutBtnRef = useRef<HTMLButtonElement>(null);
+
+  // Keep activeTileId pointing at a real tile in the active workspace
+  useEffect(() => {
+    if (!activeWS || activeWS.tiles.length === 0) {
+      if (activeTileId !== null) setActiveTileId(null);
+      if (isTabView) setIsTabView(false);
+      return;
+    }
+    if (!activeTileId || !activeWS.tiles.some((t) => t.id === activeTileId)) {
+      setActiveTileId(activeWS.tiles[0].id);
+    }
+  }, [activeWS, activeTileId, isTabView]);
+
+  const getTileIcon = (type: string) => {
+    switch (type) {
+      case 'video':
+      case 'local_video':
+        return Film;
+      case 'website':
+        return Globe;
+      case 'image':
+        return ImageIcon;
+      case 'local_audio':
+        return Music;
+      default:
+        return FileText;
+    }
+  };
 
   // Click-outside to dismiss shortcut panel
   useEffect(() => {
@@ -155,20 +199,90 @@ export const Stage: React.FC = () => {
   };
 
   const isPresetLayout = activeWS.layoutMode === 'preset';
+  const effectiveActiveTileId =
+    activeTileId && activeWS.tiles.some((t) => t.id === activeTileId)
+      ? activeTileId
+      : activeWS.tiles[0]?.id ?? null;
 
   return (
     <div 
-      className="flex-1 relative flex flex-col overflow-hidden bg-transparent"
+      className="flex-1 min-w-0 relative flex flex-col overflow-hidden bg-transparent"
       onWheel={handleWheel}
     >
+      {/* Tile Tab Navigation Panel */}
+      {activeWS.tiles.length > 0 && (
+        <div className="h-10 flex-shrink-0 w-full bg-black/45 backdrop-blur-md border-b border-aether-border/20 px-2 flex items-center justify-between gap-2 z-30 select-none">
+          <div className="flex-1 min-w-0 flex items-center gap-1 overflow-x-auto scrollbar-thin py-1">
+            {activeWS.tiles.map((tile) => {
+              const Icon = getTileIcon(tile.type);
+              const isSelected = effectiveActiveTileId === tile.id;
+              return (
+                <div
+                  key={tile.id}
+                  role="tab"
+                  aria-selected={isSelected}
+                  onClick={() => setActiveTileId(tile.id)}
+                  title={tile.title}
+                  className={`group flex items-center gap-1.5 pl-2.5 pr-1.5 py-1 rounded-md text-xs cursor-pointer transition-all flex-shrink-0 max-w-[200px] border ${
+                    isSelected
+                      ? 'bg-aether-primary/15 border-aether-primary/40 text-aether-primary font-semibold'
+                      : 'bg-white/5 border-transparent text-aether-muted hover:text-aether-text hover:bg-white/10'
+                  }`}
+                >
+                  <Icon className="w-3.5 h-3.5 flex-shrink-0" />
+                  <span className="truncate">{tile.title}</span>
+                  <button
+                    type="button"
+                    disabled={isFocusLocked}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      if (!isFocusLocked) removeTile(tile.id);
+                    }}
+                    title={isFocusLocked ? 'Locked during focus session' : `Close ${tile.title}`}
+                    className={`p-0.5 rounded transition-colors flex-shrink-0 ${
+                      isFocusLocked
+                        ? 'opacity-30 cursor-not-allowed'
+                        : 'opacity-0 group-hover:opacity-100 hover:bg-white/15 hover:text-red-400'
+                    }`}
+                  >
+                    <X className="w-3 h-3" />
+                  </button>
+                </div>
+              );
+            })}
+          </div>
 
+          <button
+            type="button"
+            onClick={() => setIsTabView((prev) => !prev)}
+            className={`px-2.5 py-1 rounded-md text-[10px] font-semibold uppercase tracking-wider flex items-center gap-1.5 flex-shrink-0 border transition-colors ${
+              isTabView
+                ? 'bg-aether-primary text-black border-aether-primary'
+                : 'bg-white/5 text-aether-muted border-aether-border/20 hover:text-aether-text hover:bg-white/10'
+            }`}
+            title={isTabView ? 'Switch back to Split / Canvas view' : 'Focus active tile full-screen inside workspace'}
+          >
+            {isTabView ? (
+              <>
+                <LayoutGrid className="w-3 h-3" />
+                <span className="hidden sm:inline">Split</span>
+              </>
+            ) : (
+              <>
+                <Maximize2 className="w-3 h-3" />
+                <span className="hidden sm:inline">Tabs</span>
+              </>
+            )}
+          </button>
+        </div>
+      )}
 
       {/* Floating Atmosphere panel controls */}
       <AtmosphereController />
 
-      {/* Zoom and Pan Controls Overlay (Freeform only) */}
-      {!isPresetLayout && (
-        <div className="absolute top-4 right-4 flex items-center gap-1 bg-black/40 backdrop-blur-md border border-aether-border/30 rounded-lg p-1.5 z-50 text-xs">
+      {/* Zoom and Pan Controls Overlay (Freeform only, hidden in Tab View) */}
+      {!isPresetLayout && !isTabView && (
+        <div className="absolute top-14 right-4 flex items-center gap-1 bg-black/40 backdrop-blur-md border border-aether-border/30 rounded-lg p-1.5 z-50 text-xs">
           <button
             onClick={() => setZoom(zoom - 0.1)}
             className="p-1.5 rounded hover:bg-white/10 text-aether-text transition-colors"
@@ -262,6 +376,32 @@ export const Stage: React.FC = () => {
         )}
 
         {/* Tiles Container */}
+        {isTabView && activeWS.tiles.length > 0 ? (
+          <div className="w-full h-full p-3 relative overflow-hidden">
+            {activeWS.tiles.map((tile) => {
+              const isSelected = effectiveActiveTileId === tile.id;
+              return (
+                <div
+                  key={tile.id}
+                  className={
+                    isSelected
+                      ? 'w-full h-full min-w-0 min-h-0'
+                      : 'invisible pointer-events-none absolute inset-3 overflow-hidden'
+                  }
+                >
+                  <TileWrapper
+                    tile={tile}
+                    layoutMode="preset"
+                    isActive={isSelected}
+                    onSelect={() => setActiveTileId(tile.id)}
+                  >
+                    {renderTileContent(tile)}
+                  </TileWrapper>
+                </div>
+              );
+            })}
+          </div>
+        ) : (
         <div
           className={`w-full h-full p-4 ${isPresetLayout ? getPresetGridClass() : ''} gap-4`}
           style={
@@ -278,11 +418,11 @@ export const Stage: React.FC = () => {
             <div className="w-full h-full relative flex gap-4">
               {/* Main Column */}
               {activeWS.tiles[0] && (
-                <div className="w-[60%] h-full">
+                <div className="w-[60%] h-full min-w-0">
                   <TileWrapper
                     tile={activeWS.tiles[0]}
                     layoutMode="preset"
-                    isActive={activeTileId === activeWS.tiles[0].id}
+                    isActive={effectiveActiveTileId === activeWS.tiles[0].id}
                     onSelect={() => setActiveTileId(activeWS.tiles[0].id)}
                   >
                     {renderTileContent(activeWS.tiles[0])}
@@ -290,13 +430,13 @@ export const Stage: React.FC = () => {
                 </div>
               )}
               {/* Stacked Column */}
-              <div className="w-[40%] h-full flex flex-col gap-4">
+              <div className="w-[40%] h-full min-w-0 flex flex-col gap-4">
                 {activeWS.tiles.slice(1, 4).map((tile) => (
-                  <div key={tile.id} className="flex-1 min-h-0">
+                  <div key={tile.id} className="flex-1 min-h-0 min-w-0">
                     <TileWrapper
                       tile={tile}
                       layoutMode="preset"
-                      isActive={activeTileId === tile.id}
+                      isActive={effectiveActiveTileId === tile.id}
                       onSelect={() => setActiveTileId(tile.id)}
                     >
                       {renderTileContent(tile)}
@@ -312,7 +452,7 @@ export const Stage: React.FC = () => {
                 key={tile.id}
                 tile={tile}
                 layoutMode={activeWS.layoutMode}
-                isActive={activeTileId === tile.id}
+                isActive={effectiveActiveTileId === tile.id}
                 onSelect={() => setActiveTileId(tile.id)}
               >
                 {renderTileContent(tile)}
@@ -320,6 +460,7 @@ export const Stage: React.FC = () => {
             ))
           )}
         </div>
+        )}
       </div>
       
       {/* Dynamic space-to-pan status bar */}
