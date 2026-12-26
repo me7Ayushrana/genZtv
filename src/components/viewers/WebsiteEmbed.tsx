@@ -93,6 +93,8 @@ export const WebsiteEmbed: React.FC<WebsiteEmbedProps> = ({ tile }) => {
   const [approvingDomain, setApprovingDomain] = useState<string | null>(null);
   const [showExtGuide, setShowExtGuide] = useState(false);
   const [copiedExtUrl, setCopiedExtUrl] = useState(false);
+  const [downloadStatus, setDownloadStatus] = useState<string>('');
+  const [isDownloadingZip, setIsDownloadingZip] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
   const popupRefs = useRef<Record<string, Window>>({});
   const timeoutRefs = useRef<Record<string, number>>({});
@@ -509,6 +511,72 @@ export const WebsiteEmbed: React.FC<WebsiteEmbedProps> = ({ tile }) => {
       });
       setLoadingMap((prev) => ({ ...prev, [tab.id]: false }));
       setHintMap((prev) => ({ ...prev, [tab.id]: false }));
+    }
+  };
+
+  // Always prompt the user where to save the extension ZIP (via File System Access API
+  // on Chrome/Edge/Brave, with clean fallback download for other browsers).
+  const handleDownloadExtensionZip = async () => {
+    suppressDistractionFor(8000);
+    setDownloadStatus('');
+    setIsDownloadingZip(true);
+
+    const zipUrl = '/downloads/genztv-frame-helper.zip';
+    const fileName = 'genztv-frame-helper.zip';
+
+    try {
+      const win = window as unknown as {
+        showSaveFilePicker?: (options?: Record<string, unknown>) => Promise<{
+          name?: string;
+          createWritable: () => Promise<{
+            write: (data: Blob) => Promise<void>;
+            close: () => Promise<void>;
+          }>;
+        }>;
+      };
+
+      if (typeof win.showSaveFilePicker === 'function') {
+        const handle = await win.showSaveFilePicker({
+          suggestedName: fileName,
+          types: [
+            {
+              description: 'ZIP archive',
+              accept: { 'application/zip': ['.zip'] },
+            },
+          ],
+        });
+        const response = await fetch(zipUrl);
+        if (!response.ok) {
+          throw new Error('Could not fetch extension package from server.');
+        }
+        const blob = await response.blob();
+        const writable = await handle.createWritable();
+        await writable.write(blob);
+        await writable.close();
+        setDownloadStatus(
+          `Saved "${handle.name || fileName}". Now unzip it in that folder and select the unzipped folder in Step 5.`
+        );
+      } else {
+        // Fallback for browsers without showSaveFilePicker
+        const link = document.createElement('a');
+        link.href = zipUrl;
+        link.download = fileName;
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+        setDownloadStatus(
+          'Download started. Open your Downloads folder, unzip it, and select the unzipped folder in Step 5 (tip: enable "Ask where to save each file" in browser settings).'
+        );
+      }
+    } catch (err: unknown) {
+      if (err && typeof err === 'object' && 'name' in err && err.name === 'AbortError') {
+        // User cancelled the Save dialog — no error message needed
+      } else {
+        const message = err instanceof Error ? err.message : 'Download failed. Please try again.';
+        setDownloadStatus(`Error: ${message}`);
+      }
+    } finally {
+      setIsDownloadingZip(false);
     }
   };
 
@@ -1003,22 +1071,42 @@ export const WebsiteEmbed: React.FC<WebsiteEmbedProps> = ({ tile }) => {
                             <div className="text-[10px] font-bold uppercase tracking-wider text-aether-primary">
                               Optional: genZtv Frame Helper
                             </div>
-                            <a
-                              href="/downloads/genztv-frame-helper.zip"
-                              download="genztv-frame-helper.zip"
-                              onClick={() => suppressDistractionFor(4000)}
-                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-aether-primary text-black text-[10px] font-bold hover:bg-aether-primary-hover transition-colors flex-shrink-0"
+                            <button
+                              type="button"
+                              disabled={isDownloadingZip}
+                              onClick={handleDownloadExtensionZip}
+                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-aether-primary text-black text-[10px] font-bold hover:bg-aether-primary-hover disabled:opacity-60 transition-colors flex-shrink-0"
                             >
-                              <Download className="w-3 h-3" /> Download (.zip)
-                            </a>
+                              {isDownloadingZip ? (
+                                <Loader2 className="w-3 h-3 animate-spin" />
+                              ) : (
+                                <Download className="w-3 h-3" />
+                              )}
+                              Download (.zip)
+                            </button>
                           </div>
+
+                          {downloadStatus && (
+                            <div
+                              className={`px-2.5 py-2 rounded-md text-[10px] leading-relaxed border ${
+                                downloadStatus.startsWith('Error:')
+                                  ? 'bg-red-500/10 border-red-500/30 text-red-300'
+                                  : 'bg-emerald-500/10 border-emerald-500/30 text-emerald-300'
+                              }`}
+                            >
+                              {downloadStatus}
+                            </div>
+                          )}
+
                           <ol className="list-decimal list-inside space-y-1.5 text-aether-text/85">
                             <li>
-                              Download and unzip{' '}
-                              <code className="font-mono text-aether-primary">genztv-frame-helper.zip</code>.
+                              Click <strong>Download (.zip)</strong> above and choose an easy folder (like <strong>Desktop</strong> or <strong>Documents</strong>) in the Save dialog.
+                            </li>
+                            <li>
+                              <strong>Unzip the file:</strong> on <strong>Windows</strong> right-click → <em>Extract All</em>; on <strong>Mac</strong> double-click <code className="font-mono text-aether-primary">genztv-frame-helper.zip</code>. Do <strong>not</strong> select the <code className="font-mono">.zip</code> file itself later.
                             </li>
                             <li className="flex flex-wrap items-center gap-1">
-                              <span>Open</span>
+                              <span>Copy</span>
                               <button
                                 type="button"
                                 onClick={() => {
@@ -1037,14 +1125,20 @@ export const WebsiteEmbed: React.FC<WebsiteEmbedProps> = ({ tile }) => {
                                   <Copy className="w-2.5 h-2.5" />
                                 )}
                               </button>
-                              <span>in a new tab.</span>
+                              <span>and paste it into a new tab (use <code className="font-mono">edge://extensions</code> or <code className="font-mono">brave://extensions</code> if needed).</span>
                             </li>
-                            <li>Enable <strong>Developer mode</strong> (top-right toggle).</li>
-                            <li>Click <strong>Load unpacked</strong> and select the unzipped folder.</li>
-                            <li>Reload this genZtv tab and click <strong>Approve &amp; Embed</strong> for <code className="font-mono">{hostDomain}</code>.</li>
+                            <li>
+                              Turn on <strong>Developer mode</strong> (toggle in the top-right corner).
+                            </li>
+                            <li>
+                              Click <strong>Load unpacked</strong> and select the <strong>unzipped folder</strong> (the folder containing <code className="font-mono">manifest.json</code>).
+                            </li>
+                            <li>
+                              Reload this <code className="font-mono">gen-ztv.vercel.app</code> tab, then click <strong>Approve &amp; Embed</strong> for <code className="font-mono">{hostDomain}</code>.
+                            </li>
                           </ol>
                           <p className="text-[10px] text-amber-200/80 border-t border-white/10 pt-2">
-                            Only approve domains you trust. Rules apply only inside genZtv tabs and clear when the tab closes.
+                            Only approve domains you trust. Rules apply only inside genZtv tabs and are cleared automatically when the tab closes.
                           </p>
                         </div>
                       )}

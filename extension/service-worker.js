@@ -1,4 +1,5 @@
 const ALLOWED_HOST_PATTERNS = [
+  /^gen-ztv\.vercel\.app$/i,
   /^localhost$/i,
   /^127\.0\.0\.1$/,
   /\.vercel\.app$/i,
