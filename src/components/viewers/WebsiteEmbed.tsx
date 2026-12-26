@@ -15,6 +15,10 @@ import {
   Plus,
   Focus,
   Square,
+  ChevronDown,
+  ChevronUp,
+  Copy,
+  Check,
 } from 'lucide-react';
 import { getDomainName, normalizeWebsiteUrl, isKnownEmbedBlockedUrl } from '../../utils/urlHelper';
 import { suppressDistractionFor } from '../../utils/focusSuppress';
@@ -86,6 +90,8 @@ export const WebsiteEmbed: React.FC<WebsiteEmbedProps> = ({ tile }) => {
   const [ruleReadyMap, setRuleReadyMap] = useState<Record<string, boolean>>({});
   const [extStatusMap, setExtStatusMap] = useState<Record<string, string>>({});
   const [approvingDomain, setApprovingDomain] = useState<string | null>(null);
+  const [showExtGuide, setShowExtGuide] = useState(false);
+  const [copiedExtUrl, setCopiedExtUrl] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
   const popupRefs = useRef<Record<string, Window>>({});
   const timeoutRefs = useRef<Record<string, number>>({});
@@ -975,16 +981,83 @@ export const WebsiteEmbed: React.FC<WebsiteEmbedProps> = ({ tile }) => {
                   </div>
 
                   {!extState.installed && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setForceIframeMap((prev) => ({ ...prev, [tab.id]: true }));
-                        startLoadTimer(tab.id);
-                      }}
-                      className="text-[10px] text-aether-muted underline hover:text-aether-text transition-colors"
-                    >
-                      Try loading in iframe anyway
-                    </button>
+                    <div className="w-full max-w-sm flex flex-col items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setShowExtGuide((prev) => !prev)}
+                        className="px-3 py-1.5 rounded-lg bg-white/5 hover:bg-white/10 border border-aether-border/20 text-[11px] font-medium text-aether-text flex items-center gap-1.5 transition-colors"
+                      >
+                        <ShieldCheck className="w-3.5 h-3.5 text-aether-primary" />
+                        <span>How to embed {hostDomain} inside this tile</span>
+                        {showExtGuide ? (
+                          <ChevronUp className="w-3.5 h-3.5 text-aether-muted" />
+                        ) : (
+                          <ChevronDown className="w-3.5 h-3.5 text-aether-muted" />
+                        )}
+                      </button>
+
+                      {showExtGuide && (
+                        <div className="w-full text-left bg-black/40 border border-aether-border/25 rounded-lg p-3.5 space-y-2.5 text-[11px] text-aether-muted leading-relaxed">
+                          <div className="text-[10px] font-bold uppercase tracking-wider text-aether-primary">
+                            Optional: Load genZtv Frame Helper (Chrome / Edge / Brave)
+                          </div>
+                          <ol className="list-decimal list-inside space-y-1.5 text-aether-text/85">
+                            <li>
+                              Get the <code className="font-mono text-aether-primary">extension/</code> folder from{' '}
+                              <a
+                                href="https://github.com/me7Ayushrana/genZtv/tree/main/extension"
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                onClick={() => suppressDistractionFor(4000)}
+                                className="underline text-aether-primary hover:text-white"
+                              >
+                                GitHub
+                              </a>
+                              .
+                            </li>
+                            <li className="flex flex-wrap items-center gap-1">
+                              <span>Open</span>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  navigator.clipboard?.writeText('chrome://extensions').then(() => {
+                                    setCopiedExtUrl(true);
+                                    setTimeout(() => setCopiedExtUrl(false), 1800);
+                                  });
+                                }}
+                                className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-white/10 hover:bg-white/15 font-mono text-[10px] text-aether-text transition-colors"
+                                title="Copy chrome://extensions to clipboard"
+                              >
+                                chrome://extensions
+                                {copiedExtUrl ? (
+                                  <Check className="w-2.5 h-2.5 text-emerald-400" />
+                                ) : (
+                                  <Copy className="w-2.5 h-2.5" />
+                                )}
+                              </button>
+                              <span>in a new tab.</span>
+                            </li>
+                            <li>Enable <strong>Developer mode</strong> (top-right toggle).</li>
+                            <li>Click <strong>Load unpacked</strong> and select the <code className="font-mono">extension</code> folder.</li>
+                            <li>Reload this genZtv tab and click <strong>Approve &amp; Embed</strong> for <code className="font-mono">{hostDomain}</code>.</li>
+                          </ol>
+                          <p className="text-[10px] text-amber-200/80 border-t border-white/10 pt-2">
+                            Only approve domains you trust. Rules apply only inside genZtv tabs and clear when the tab closes.
+                          </p>
+                        </div>
+                      )}
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setForceIframeMap((prev) => ({ ...prev, [tab.id]: true }));
+                          startLoadTimer(tab.id);
+                        }}
+                        className="text-[10px] text-aether-muted underline hover:text-aether-text transition-colors"
+                      >
+                        Try loading in iframe anyway
+                      </button>
+                    </div>
                   )}
                 </div>
               ) : (
