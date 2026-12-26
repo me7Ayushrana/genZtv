@@ -178,8 +178,12 @@ export const BackgroundAtmosphere: React.FC = () => {
     let destroyed = false;
     let player: any = null;
     let retryTimer: number | null = null;
+    let revealTimer: number | null = null;
+    let loopWatcher: number | null = null;
     let retryCount = 0;
 
+    // Intentionally omit `playlist` so YouTube never renders Previous/Next playlist buttons.
+    // Looping is handled smoothly in JS right before the video ends.
     const params = new URLSearchParams({
       autoplay: '1',
       mute: '1',
@@ -191,8 +195,6 @@ export const BackgroundAtmosphere: React.FC = () => {
       fs: '0',
       disablekb: '1',
       playsinline: '1',
-      loop: '1',
-      playlist: videoId,
       enablejsapi: '1',
       origin: window.location.origin,
     });
@@ -220,6 +222,14 @@ export const BackgroundAtmosphere: React.FC = () => {
       }
     };
 
+    const revealWhenReady = () => {
+      if (revealTimer) window.clearTimeout(revealTimer);
+      // Wait briefly after PLAYING starts so YouTube's fade-out of its center overlay finishes invisibly
+      revealTimer = window.setTimeout(() => {
+        if (!destroyed) setIsYtVideoPlaying(true);
+      }, 450);
+    };
+
     const schedulePlayRetry = (target: any) => {
       if (destroyed || retryCount >= 8) return;
       if (retryTimer) window.clearTimeout(retryTimer);
@@ -229,7 +239,7 @@ export const BackgroundAtmosphere: React.FC = () => {
         try {
           const state = typeof target.getPlayerState === 'function' ? target.getPlayerState() : -1;
           if (state === 1) {
-            setIsYtVideoPlaying(true);
+            revealWhenReady();
             return;
           }
           if (state !== 3) {
@@ -286,25 +296,53 @@ export const BackgroundAtmosphere: React.FC = () => {
                   window.clearTimeout(retryTimer);
                   retryTimer = null;
                 }
-                setIsYtVideoPlaying(true);
+                revealWhenReady();
               } else if (e.data === YTState.ENDED) {
+                setIsYtVideoPlaying(false);
                 try {
                   e.target.seekTo(0, true);
                 } catch {
                   // Fallback to replay
                 }
                 forceMutedPlay(e.target);
-              } else if (e.data === YTState.PAUSED || e.data === YTState.CUED || e.data === YTState.UNSTARTED) {
+              } else if (
+                e.data === YTState.PAUSED ||
+                e.data === YTState.CUED ||
+                e.data === YTState.UNSTARTED
+              ) {
+                if (revealTimer) {
+                  window.clearTimeout(revealTimer);
+                  revealTimer = null;
+                }
                 setIsYtVideoPlaying(false);
                 schedulePlayRetry(e.target);
               }
             },
             onError: () => {
+              if (revealTimer) {
+                window.clearTimeout(revealTimer);
+                revealTimer = null;
+              }
               setIsYtVideoPlaying(false);
             },
           },
         });
         videoPlayerRef.current = player;
+
+        // Proactively seek back to 0 right before the video ends so YouTube never shows its end-screen or controls
+        loopWatcher = window.setInterval(() => {
+          if (destroyed || !player) return;
+          try {
+            if (typeof player.getPlayerState === 'function' && player.getPlayerState() !== 1) return;
+            const duration = typeof player.getDuration === 'function' ? player.getDuration() : 0;
+            const current = typeof player.getCurrentTime === 'function' ? player.getCurrentTime() : 0;
+            if (duration > 2 && duration - current <= 0.45) {
+              player.seekTo(0, true);
+            }
+          } catch {
+            // Ignore transient player state errors
+          }
+        }, 250);
       } catch (err) {
         console.error('Error attaching bg video player:', err);
       }
@@ -316,6 +354,8 @@ export const BackgroundAtmosphere: React.FC = () => {
       destroyed = true;
       document.removeEventListener('visibilitychange', handleVisibility);
       if (retryTimer) window.clearTimeout(retryTimer);
+      if (revealTimer) window.clearTimeout(revealTimer);
+      if (loopWatcher) window.clearInterval(loopWatcher);
       try {
         if (player && typeof player.destroy === 'function') player.destroy();
       } catch {
