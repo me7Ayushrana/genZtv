@@ -142,8 +142,79 @@ export const normalizeWebsiteUrl = (raw: string): string | null => {
       }
     }
 
+    // Convert CodePen /pen/ links to official /embed/ URL
+    if (/(^|\.)codepen\.io$/i.test(host) && /\/pen\//.test(parsed.pathname)) {
+      return `https://codepen.io${parsed.pathname.replace('/pen/', '/embed/')}${parsed.search}`;
+    }
+
+    // Convert Spotify links to official /embed/ URL
+    if (/^open\.spotify\.com$/i.test(host) && !parsed.pathname.startsWith('/embed/')) {
+      const match = parsed.pathname.match(/^\/(track|album|playlist|episode|show)\/([^/?#]+)/);
+      if (match) {
+        return `https://open.spotify.com/embed/${match[1]}/${match[2]}`;
+      }
+    }
+
     return parsed.toString();
   } catch {
     return null;
+  }
+};
+
+const KNOWN_EMBED_BLOCKED_DOMAINS = [
+  'github.com',
+  'gist.github.com',
+  'gitlab.com',
+  'bitbucket.org',
+  'google.com',
+  'mail.google.com',
+  'drive.google.com',
+  'docs.google.com',
+  'chatgpt.com',
+  'chat.openai.com',
+  'claude.ai',
+  'gemini.google.com',
+  'perplexity.ai',
+  'notion.so',
+  'twitter.com',
+  'x.com',
+  'instagram.com',
+  'facebook.com',
+  'linkedin.com',
+  'reddit.com',
+  'discord.com',
+  'slack.com',
+  'netflix.com',
+  'amazon.com',
+  'amazon.in',
+  'stackoverflow.com',
+  'leetcode.com',
+  'medium.com',
+  'whatsapp.com',
+  'web.whatsapp.com',
+  'telegram.org',
+  'web.telegram.org',
+];
+
+/**
+ * Returns true if the URL's host is known to send X-Frame-Options or
+ * Content-Security-Policy frame-ancestors headers blocking iframe embeds.
+ */
+export const isKnownEmbedBlockedUrl = (urlString: string): boolean => {
+  try {
+    const parsed = new URL(urlString);
+    const host = parsed.hostname.toLowerCase().replace(/^www\./, '');
+    // Official embed/player paths are intentionally embeddable
+    if (
+      parsed.pathname.startsWith('/embed') ||
+      host.startsWith('player.')
+    ) {
+      return false;
+    }
+    return KNOWN_EMBED_BLOCKED_DOMAINS.some(
+      (blocked) => host === blocked || host.endsWith(`.${blocked}`)
+    );
+  } catch {
+    return false;
   }
 };
