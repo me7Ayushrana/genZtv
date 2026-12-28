@@ -21,6 +21,7 @@ import {
   Undo2,
   Trash2,
   Loader2,
+  Code2,
 } from 'lucide-react';
 
 const YoutubePlayer = lazy(() =>
@@ -46,6 +47,9 @@ const LocalAudioPlayer = lazy(() =>
 );
 const InteractiveFileViewer = lazy(() =>
   import('../viewers/InteractiveFileViewer').then((m) => ({ default: m.InteractiveFileViewer }))
+);
+const CodeTile = lazy(() =>
+  import('../viewers/CodeTile').then((m) => ({ default: m.CodeTile }))
 );
 
 const TileLoadingFallback: React.FC = () => (
@@ -167,6 +171,8 @@ export const Stage: React.FC<StageProps> = ({ onOpenTemplates }) => {
         return ImageIcon;
       case 'local_audio':
         return Music;
+      case 'code':
+        return Code2;
       default:
         return FileText;
     }
@@ -323,6 +329,9 @@ export const Stage: React.FC<StageProps> = ({ onOpenTemplates }) => {
         break;
       case 'file':
         node = <InteractiveFileViewer tile={tile} />;
+        break;
+      case 'code':
+        node = <CodeTile tile={tile} />;
         break;
       default:
         return <div className="p-4 text-center text-xs">Unsupported tile format</div>;

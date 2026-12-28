@@ -93,6 +93,7 @@ const VALID_TILE_TYPES = new Set([
   'local_video',
   'local_audio',
   'file',
+  'code',
 ]);
 
 const stripForbiddenKeys = (value: unknown, strippedCountRef?: { count: number }): unknown => {

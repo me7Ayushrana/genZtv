@@ -4,7 +4,7 @@ import { useProductivityStore } from '../store/useProductivity';
 import type { TileType } from '../types';
 import { 
   Folder, Plus, Trash2, Film, FileText, Globe, 
-  Image, Music, ChevronLeft, ChevronRight, Lock, LayoutTemplate
+  Image, Music, ChevronLeft, ChevronRight, Lock, LayoutTemplate, Code2
 } from 'lucide-react';
 
 interface SidebarProps {
@@ -38,6 +38,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ isOpen, onToggle, onOpenTempla
     { type: 'video', label: 'YouTube', icon: Film, desc: 'Embed a YouTube video' },
     { type: 'pdf', label: 'PDF Document', icon: FileText, desc: 'Open a local PDF or URL' },
     { type: 'note', label: 'Notes', icon: FileText, desc: 'Rich-text document editor' },
+    { type: 'code', label: 'Code', icon: Code2, desc: 'Monaco editor & runner' },
     { type: 'image', label: 'Image', icon: Image, desc: 'Upload or link an image' },
     { type: 'website', label: 'Website', icon: Globe, desc: 'Embed a webpage' },
     { type: 'local_video', label: 'Local Video', icon: Film, desc: 'Play MP4 or WebM files' },

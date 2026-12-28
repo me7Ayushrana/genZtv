@@ -1,4 +1,13 @@
-export type TileType = 'video' | 'pdf' | 'note' | 'image' | 'website' | 'local_video' | 'local_audio' | 'file';
+import type { CodeLanguage } from '../utils/codeLanguages';
+
+export type TileType = 'video' | 'pdf' | 'note' | 'image' | 'website' | 'local_video' | 'local_audio' | 'file' | 'code';
+
+export interface CodeFileMeta {
+  id: string;
+  name: string;
+  language: string;
+  updatedAt: number;
+}
 
 export interface WebsiteTab {
   id: string;
@@ -34,6 +43,10 @@ export interface Tile {
     activeFileId?: string;
     websiteTabs?: WebsiteTab[];
     activeWebsiteTabId?: string;
+    codeLanguage?: CodeLanguage;
+    codeFiles?: CodeFileMeta[];
+    activeCodeFileId?: string;
+    onlineGdbUrl?: string;
   };
 }
 

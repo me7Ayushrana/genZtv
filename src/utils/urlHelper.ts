@@ -155,7 +155,55 @@ export const normalizeWebsiteUrl = (raw: string): string | null => {
       }
     }
 
+    // Convert OnlineGDB share / fork links to official /embed/ID URL
+    const gdbEmbed = getOnlineGdbEmbedUrl(target);
+    if (gdbEmbed) {
+      return gdbEmbed;
+    }
+
     return parsed.toString();
+  } catch {
+    return null;
+  }
+};
+
+/**
+ * Converts an OnlineGDB share or fork URL into its embeddable URL:
+ * https://www.onlinegdb.com/embed/ID
+ */
+export const getOnlineGdbEmbedUrl = (raw: string): string | null => {
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  let target = trimmed;
+  if (!/^https?:\/\//i.test(target)) {
+    if (/^(www\.)?onlinegdb\.com\//i.test(target)) {
+      target = `https://${target}`;
+    } else {
+      return null;
+    }
+  }
+  try {
+    const parsed = new URL(target);
+    if (!/(^|\.)onlinegdb\.com$/i.test(parsed.hostname)) return null;
+    const segments = parsed.pathname.split('/').filter(Boolean);
+    if (segments.length === 0) return null;
+
+    if (segments[0] === 'embed' && segments[1] && /^[A-Za-z0-9_-]+$/.test(segments[1])) {
+      return `https://www.onlinegdb.com/embed/${segments[1]}`;
+    }
+    if (segments[0] === 'fork' && segments[1] && /^[A-Za-z0-9_-]+$/.test(segments[1])) {
+      return `https://www.onlinegdb.com/embed/${segments[1]}`;
+    }
+    // Single-segment share link like onlinegdb.com/AbCdEf123 (skip known non-share pages)
+    const reserved = new Set([
+      'login', 'register', 'about', 'faq', 'classroom', 'blog', 'terms', 'privacy',
+      'online_c_compiler', 'online_c++_compiler', 'online_java_compiler',
+      'online_python_compiler', 'online_html_compiler', 'online_javascript_rhino_interpreter',
+    ]);
+    if (segments.length === 1 && /^[A-Za-z0-9_-]{4,40}$/.test(segments[0]) && !reserved.has(segments[0].toLowerCase())) {
+      return `https://www.onlinegdb.com/embed/${segments[0]}`;
+    }
+    return null;
   } catch {
     return null;
   }

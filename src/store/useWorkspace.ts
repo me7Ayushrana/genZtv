@@ -388,6 +388,8 @@ export const useWorkspaceStore = create<WorkspaceState>()(
         
         if (type === 'video' && resolvedContentUrl) {
           title = 'YouTube Video';
+        } else if (type === 'code') {
+          title = 'Code Editor';
         }
 
         const newTile: Tile = {

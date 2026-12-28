@@ -22,6 +22,7 @@ import {
   X,
   CornerDownLeft,
   Brain,
+  Code2,
 } from 'lucide-react';
 import { useWorkspaceStore } from '../../store/useWorkspace';
 import { useProductivityStore } from '../../store/useProductivity';
@@ -79,6 +80,8 @@ const getTileIcon = (type: TileType) => {
     case 'file':
     case 'pdf':
       return File;
+    case 'code':
+      return Code2;
     default:
       return FileText;
   }
@@ -249,6 +252,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
     const tileQuickAdds: Array<{ type: TileType; label: string; desc: string }> = [
       { type: 'video', label: 'Add YouTube Video Tile', desc: 'Watch and take timestamped notes' },
       { type: 'note', label: 'Add Notes Tile', desc: 'WordDeck rich-text editor' },
+      { type: 'code', label: 'Add Code Tile', desc: 'Monaco editor with 24 languages & HTML/CSS/JS sandbox' },
       { type: 'pdf', label: 'Add PDF Document Tile', desc: 'Open a PDF URL or local file' },
       { type: 'website', label: 'Add Website Tile', desc: 'Embed a webpage or docs' },
       { type: 'file', label: 'Add File Viewer Tile', desc: 'Upload CSV, PDF, code, or markdown' },
@@ -318,6 +322,25 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
               window.setTimeout(() => {
                 updateTileSettings(tile.id, { activeFileId: f.id });
                 dispatchFocusTile({ tileId: tile.id, workspaceId: ws.id, fileId: f.id });
+              }, ws.id !== activeWorkspaceId ? 60 : 0);
+            },
+          });
+        }
+        // Code files inside Code Editor tiles
+        const codeFiles = tile.settings.codeFiles || [];
+        for (const cf of codeFiles) {
+          items.push({
+            id: `codefile-${ws.id}-${tile.id}-${cf.id}`,
+            category: 'File',
+            title: cf.name,
+            subtitle: `${ws.name} • ${tile.title}`,
+            keywords: `code file ${cf.name} ${cf.language || ''} ${ws.name} ${tile.title}`,
+            icon: Code2,
+            onSelect: () => {
+              if (ws.id !== activeWorkspaceId) setActiveWorkspace(ws.id);
+              window.setTimeout(() => {
+                updateTileSettings(tile.id, { activeCodeFileId: cf.id });
+                dispatchFocusTile({ tileId: tile.id, workspaceId: ws.id, fileId: cf.id });
               }, ws.id !== activeWorkspaceId ? 60 : 0);
             },
           });
