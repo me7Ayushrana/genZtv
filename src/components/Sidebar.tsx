@@ -4,15 +4,16 @@ import { useProductivityStore } from '../store/useProductivity';
 import type { TileType } from '../types';
 import { 
   Folder, Plus, Trash2, Film, FileText, Globe, 
-  Image, Music, ChevronLeft, ChevronRight, Lock 
+  Image, Music, ChevronLeft, ChevronRight, Lock, LayoutTemplate
 } from 'lucide-react';
 
 interface SidebarProps {
   isOpen: boolean;
   onToggle: () => void;
+  onOpenTemplates: () => void;
 }
 
-export const Sidebar: React.FC<SidebarProps> = ({ isOpen, onToggle }) => {
+export const Sidebar: React.FC<SidebarProps> = ({ isOpen, onToggle, onOpenTemplates }) => {
   const { 
     workspaces, 
     activeWorkspaceId, 
@@ -111,28 +112,66 @@ export const Sidebar: React.FC<SidebarProps> = ({ isOpen, onToggle }) => {
           );
         })}
 
-        {/* Create Workspace Panel Form */}
-        {isOpen && (
-          <form onSubmit={handleCreateWorkspace} className="mt-3 pt-3 border-t border-aether-border/40">
-            <div className="relative">
-              <input
-                type="text"
-                required
-                maxLength={30}
-                placeholder="New workspace..."
-                value={newWSName}
-                onChange={(e) => setNewWSName(e.target.value)}
-                className="w-full pl-2.5 pr-8 py-1.5 text-xs rounded-md bg-aether-bg/50 border border-aether-border/50 text-aether-text placeholder-aether-muted/70 focus:outline-none focus:border-aether-text/40 transition-colors"
-              />
-              <button
-                type="submit"
-                className="absolute right-1 top-1 p-1 hover:bg-aether-text/[0.08] text-aether-muted hover:text-aether-text rounded transition-colors"
-                title="Create workspace"
-              >
-                <Plus className="w-3.5 h-3.5" />
-              </button>
-            </div>
-          </form>
+        {/* Create Workspace Panel Form & Templates Trigger */}
+        {isOpen ? (
+          <div className="mt-3 pt-3 border-t border-aether-border/40 space-y-2">
+            <form onSubmit={handleCreateWorkspace}>
+              <div className="relative">
+                <input
+                  type="text"
+                  required
+                  maxLength={30}
+                  placeholder="New workspace..."
+                  value={newWSName}
+                  onChange={(e) => setNewWSName(e.target.value)}
+                  className="w-full pl-2.5 pr-8 py-1.5 text-xs rounded-md bg-aether-bg/50 border border-aether-border/50 text-aether-text placeholder-aether-muted/70 focus:outline-none focus:border-aether-text/40 transition-colors"
+                />
+                <button
+                  type="submit"
+                  aria-label="Create workspace"
+                  className="absolute right-1 top-1 p-1 hover:bg-aether-text/[0.08] text-aether-muted hover:text-aether-text rounded transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-aether-primary"
+                  title="Create workspace"
+                >
+                  <Plus className="w-3.5 h-3.5" aria-hidden="true" />
+                </button>
+              </div>
+            </form>
+            <button
+              type="button"
+              onClick={() => {
+                if (!isFocusLocked) onOpenTemplates();
+              }}
+              disabled={isFocusLocked}
+              className={`w-full px-2.5 py-1.5 rounded-md border text-xs font-medium flex items-center justify-center gap-1.5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-aether-primary ${
+                isFocusLocked
+                  ? 'border-aether-border/30 text-aether-muted/35 cursor-not-allowed'
+                  : 'border-aether-border/50 text-aether-muted hover:text-aether-text hover:bg-aether-text/[0.06]'
+              }`}
+              title={isFocusLocked ? 'Locked during focus session' : 'Browse workspace templates'}
+            >
+              <LayoutTemplate className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>Templates</span>
+            </button>
+          </div>
+        ) : (
+          <div className="mt-2 pt-2 border-t border-aether-border/40 flex justify-center">
+            <button
+              type="button"
+              onClick={() => {
+                if (!isFocusLocked) onOpenTemplates();
+              }}
+              disabled={isFocusLocked}
+              aria-label="Workspace templates"
+              title={isFocusLocked ? 'Locked during focus session' : 'Workspace templates'}
+              className={`p-2 rounded-md transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-aether-primary ${
+                isFocusLocked
+                  ? 'text-aether-muted/30 cursor-not-allowed'
+                  : 'text-aether-muted hover:text-aether-text hover:bg-aether-text/[0.06]'
+              }`}
+            >
+              <LayoutTemplate className="w-3.5 h-3.5" aria-hidden="true" />
+            </button>
+          </div>
         )}
       </div>
 

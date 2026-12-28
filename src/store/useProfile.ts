@@ -15,6 +15,7 @@ import { migrateLegacyDBToProfile } from '../utils/db';
 import { useWorkspaceStore, resetWorkspaceInMemory } from './useWorkspace';
 import { useProductivityStore, resetProductivityInMemory } from './useProductivity';
 import { useThemeStore, resetThemeInMemory, applyThemeToDOM, SYSTEM_THEMES } from './useTheme';
+import { useFlashcardsStore, resetFlashcardsInMemory } from './useFlashcards';
 
 interface ProfileActionResult {
   ok: boolean;
@@ -39,12 +40,14 @@ const hydrateStoresForProfile = (profileId: string) => {
   resetWorkspaceInMemory();
   resetProductivityInMemory();
   resetThemeInMemory();
+  resetFlashcardsInMemory();
 
   // Now point the profile-scoped storage adapters at the target profile and rehydrate
   setActiveProfileId(profileId);
   useProductivityStore.persist.rehydrate();
   useThemeStore.persist.rehydrate();
   useWorkspaceStore.persist.rehydrate();
+  useFlashcardsStore.persist.rehydrate();
 
   // Apply the rehydrated theme immediately
   const themeState = useThemeStore.getState();
@@ -153,6 +156,7 @@ export const useProfileStore = create<ProfileStoreState>()((set, get) => ({
     resetWorkspaceInMemory();
     resetProductivityInMemory();
     resetThemeInMemory();
+    resetFlashcardsInMemory();
     applyThemeToDOM(SYSTEM_THEMES[0], '');
 
     set({ activeProfileId: null });

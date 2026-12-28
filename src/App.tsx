@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useRef } from 'react';
+import { useState, useEffect, useCallback, useRef, lazy, Suspense } from 'react';
 import { useWorkspaceStore } from './store/useWorkspace';
 import { useProductivityStore } from './store/useProductivity';
 import { useProfileStore } from './store/useProfile';
@@ -7,17 +7,71 @@ import { isDistractionSuppressed } from './utils/focusSuppress';
 import { syncSiteBlocker, clearSiteBlocker, pingExtension } from './utils/extensionBridge';
 import { Header } from './components/Header';
 import { Sidebar } from './components/Sidebar';
-import { Stage } from './components/canvas/Stage';
-import { TheForge } from './components/forge/TheForge';
-import { StatsPanel } from './components/panels/StatsPanel';
-import { PomodoroOverlay } from './components/panels/PomodoroOverlay';
-import { EmergencyExitModal } from './components/panels/EmergencyExitModal';
-import { ExtensionModal } from './components/panels/ExtensionModal';
 import { ProfileGate } from './components/panels/ProfileGate';
 import { SafariNoticeBanner } from './components/SafariNoticeBanner';
+import { OfflineStatusBadge } from './components/OfflineStatusBadge';
 import { BackgroundAtmosphere } from './components/canvas/BackgroundAtmosphere';
-import { AtmosphereController } from './components/canvas/AtmosphereController';
-import { Minimize2, Maximize2, Layers, ArrowRight, Play, Lock, AlertTriangle, LogOut, CheckCircle2, CircleDot, XCircle, Puzzle, X, MonitorPlay, Image, FileText, Music, Palette, Timer, Globe } from 'lucide-react';
+import { Minimize2, Maximize2, Layers, ArrowRight, Play, Lock, AlertTriangle, LogOut, CheckCircle2, CircleDot, XCircle, Puzzle, X, MonitorPlay, Image, FileText, Music, Palette, Timer, Globe, HardDrive, Loader2 } from 'lucide-react';
+
+const Stage = lazy(() =>
+  import('./components/canvas/Stage').then((m) => ({ default: m.Stage }))
+);
+const AtmosphereController = lazy(() =>
+  import('./components/canvas/AtmosphereController').then((m) => ({ default: m.AtmosphereController }))
+);
+const TheForge = lazy(() =>
+  import('./components/forge/TheForge').then((m) => ({ default: m.TheForge }))
+);
+const StatsPanel = lazy(() =>
+  import('./components/panels/StatsPanel').then((m) => ({ default: m.StatsPanel }))
+);
+const PomodoroOverlay = lazy(() =>
+  import('./components/panels/PomodoroOverlay').then((m) => ({ default: m.PomodoroOverlay }))
+);
+const EmergencyExitModal = lazy(() =>
+  import('./components/panels/EmergencyExitModal').then((m) => ({ default: m.EmergencyExitModal }))
+);
+const ExtensionModal = lazy(() =>
+  import('./components/panels/ExtensionModal').then((m) => ({ default: m.ExtensionModal }))
+);
+const BackupModal = lazy(() =>
+  import('./components/panels/BackupModal').then((m) => ({ default: m.BackupModal }))
+);
+const TemplatesModal = lazy(() =>
+  import('./components/panels/TemplatesModal').then((m) => ({ default: m.TemplatesModal }))
+);
+const CommandPalette = lazy(() =>
+  import('./components/panels/CommandPalette').then((m) => ({ default: m.CommandPalette }))
+);
+const FlashcardsModal = lazy(() =>
+  import('./components/panels/FlashcardsModal').then((m) => ({ default: m.FlashcardsModal }))
+);
+
+const OverlayFallback = () => (
+  <div
+    role="status"
+    aria-label="Loading panel"
+    className="fixed inset-0 z-[120] bg-black/50 backdrop-blur-xs flex items-center justify-center pointer-events-none"
+  >
+    <div className="glass-panel border border-aether-border/60 rounded-xl px-4 py-2.5 flex items-center gap-2 text-xs text-aether-text shadow-xl">
+      <Loader2 className="w-4 h-4 animate-spin text-aether-primary" aria-hidden="true" />
+      <span>Loading...</span>
+    </div>
+  </div>
+);
+
+const StageFallback = () => (
+  <div
+    role="status"
+    aria-label="Loading workspace"
+    className="flex-1 flex items-center justify-center text-aether-muted"
+  >
+    <div className="flex items-center gap-2 text-xs">
+      <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
+      <span>Loading workspace...</span>
+    </div>
+  </div>
+);
 
 const formatTimer = (secs: number) => {
   const m = Math.floor(Math.max(0, secs) / 60);
@@ -35,7 +89,14 @@ const formatTimeAway = (secs: number) => {
 };
 
 function App() {
-  const { importWorkspaceFromHash, workspaces, setActiveWorkspace, activeWorkspaceId } = useWorkspaceStore();
+  const {
+    importWorkspaceFromHash,
+    workspaces,
+    setActiveWorkspace,
+    activeWorkspaceId,
+    createWorkspaceFromTemplate,
+    applyTemplateToActiveWorkspace,
+  } = useWorkspaceStore();
   const {
     pomodoro,
     stats,
@@ -59,6 +120,11 @@ function App() {
   const [pomodoroOpen, setPomodoroOpen] = useState(false);
   const [emergencyExitOpen, setEmergencyExitOpen] = useState(false);
   const [extensionModalOpen, setExtensionModalOpen] = useState(false);
+  const [backupModalOpen, setBackupModalOpen] = useState(false);
+  const [templatesModalOpen, setTemplatesModalOpen] = useState(false);
+  const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
+  const [flashcardsOpen, setFlashcardsOpen] = useState(false);
+  const [restoreNonce, setRestoreNonce] = useState(0);
   const [atmosphereOpen, setAtmosphereOpen] = useState(false);
   const [atmosphereAnchor, setAtmosphereAnchor] = useState<'navbar' | 'fab'>('navbar');
   const [isFullscreen, setIsFullscreen] = useState(false);
@@ -82,6 +148,10 @@ function App() {
     setStatsOpen(false);
     setPomodoroOpen(false);
     setEmergencyExitOpen(false);
+    setBackupModalOpen(false);
+    setTemplatesModalOpen(false);
+    setCommandPaletteOpen(false);
+    setFlashcardsOpen(false);
     setAtmosphereOpen(false);
     setShowIntro(false);
     setTabSwitchAwaySeconds(null);
@@ -255,6 +325,12 @@ function App() {
           e.preventDefault();
           return;
         }
+        // Ctrl/Cmd + K: Toggle Command Palette (works anywhere in dashboard)
+        if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && key === 'k') {
+          e.preventDefault();
+          setCommandPaletteOpen((prev) => !prev);
+          return;
+        }
       }
 
       // Avoid firing workspace shortcuts when writing in inputs, textareas, or contentEditable
@@ -341,14 +417,24 @@ function App() {
             <button
               type="button"
               onClick={() => setExtensionModalOpen(true)}
-              className="px-2.5 py-1.5 text-xs font-semibold rounded-[4px] bg-white/5 hover:bg-white/10 border border-aether-border/20 text-aether-muted hover:text-aether-text transition-all flex items-center gap-1.5"
+              className="px-2.5 py-1.5 text-xs font-semibold rounded-[4px] bg-white/5 hover:bg-white/10 border border-aether-border/20 text-aether-muted hover:text-aether-text transition-all flex items-center gap-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-aether-primary"
               title="Install or manage the genZtv Browser Extension"
             >
-              <Puzzle className="w-3.5 h-3.5 text-aether-primary" />
+              <Puzzle className="w-3.5 h-3.5 text-aether-primary" aria-hidden="true" />
               <span className="hidden sm:inline">Extension</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setBackupModalOpen(true)}
+              className="px-2.5 py-1.5 text-xs font-semibold rounded-[4px] bg-white/5 hover:bg-white/10 border border-aether-border/20 text-aether-muted hover:text-aether-text transition-all flex items-center gap-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-aether-primary"
+              title="Export or import a full profile backup"
+            >
+              <HardDrive className="w-3.5 h-3.5 text-aether-primary" aria-hidden="true" />
+              <span className="hidden sm:inline">Backup</span>
             </button>
           </div>
           <div className="flex items-center gap-2">
+            <OfflineStatusBadge />
             <button
               onClick={logout}
               className="px-3 py-2 text-xs font-semibold rounded-[4px] bg-white/5 border border-aether-border/20 text-aether-muted hover:text-aether-text hover:bg-white/10 transition-all flex items-center gap-1.5"
@@ -689,19 +775,36 @@ function App() {
         )}
 
         {extensionModalOpen && (
-          <ExtensionModal onClose={() => setExtensionModalOpen(false)} />
+          <Suspense fallback={<OverlayFallback />}>
+            <ExtensionModal onClose={() => setExtensionModalOpen(false)} />
+          </Suspense>
+        )}
+
+        {backupModalOpen && (
+          <Suspense fallback={<OverlayFallback />}>
+            <BackupModal
+              profileId={activeProfile.id}
+              profileName={activeProfile.name}
+              profileCreatedAt={activeProfile.createdAt}
+              isFocusLocked={false}
+              onRestored={(restoredMode) => {
+                setRestoreNonce((n) => n + 1);
+                setViewMode(restoredMode);
+              }}
+              onClose={() => setBackupModalOpen(false)}
+            />
+          </Suspense>
         )}
       </div>
     );
   }
 
   const activeWS = workspaces.find((w) => w.id === activeWorkspaceId);
-  void activeWS; // used indirectly via BackgroundAtmosphere reading from store
 
   // RENDER CANVAS DASHBOARD VIEWPORT
   return (
     <div 
-      key={activeProfileId}
+      key={`${activeProfileId}-${restoreNonce}`}
       className={`h-screen w-screen flex flex-col overflow-hidden font-sans select-none text-aether-text relative bg-transparent`}
     >
       <SafariNoticeBanner />
@@ -712,7 +815,10 @@ function App() {
       {!isFullscreen && (
         <Header 
           onGoHome={handleGoHome}
+          onOpenSearch={() => setCommandPaletteOpen(true)}
+          onOpenFlashcards={() => setFlashcardsOpen(true)}
           onOpenExtension={() => setExtensionModalOpen(true)}
+          onOpenBackup={() => setBackupModalOpen(true)}
           onToggleAtmosphere={() => {
             if (atmosphereOpen && atmosphereAnchor === 'navbar') {
               setAtmosphereOpen(false);
@@ -731,20 +837,22 @@ function App() {
       )}
 
       {/* Atmosphere Controller (synced between navbar button and bottom-right pill) */}
-      <AtmosphereController
-        isOpen={atmosphereOpen}
-        anchor={atmosphereAnchor}
-        hideFab={isFullscreen}
-        onToggleFromFab={() => {
-          if (atmosphereOpen && atmosphereAnchor === 'fab') {
-            setAtmosphereOpen(false);
-          } else {
-            setAtmosphereAnchor('fab');
-            setAtmosphereOpen(true);
-          }
-        }}
-        onClose={() => setAtmosphereOpen(false)}
-      />
+      <Suspense fallback={null}>
+        <AtmosphereController
+          isOpen={atmosphereOpen}
+          anchor={atmosphereAnchor}
+          hideFab={isFullscreen}
+          onToggleFromFab={() => {
+            if (atmosphereOpen && atmosphereAnchor === 'fab') {
+              setAtmosphereOpen(false);
+            } else {
+              setAtmosphereAnchor('fab');
+              setAtmosphereOpen(true);
+            }
+          }}
+          onClose={() => setAtmosphereOpen(false)}
+        />
+      </Suspense>
 
       {/* Main shell: Sidebar + Workspace Stage + Theme Forge */}
       <div className="flex-1 flex min-h-0 relative overflow-hidden">
@@ -754,15 +862,20 @@ function App() {
           <Sidebar 
             isOpen={sidebarOpen}
             onToggle={() => setSidebarOpen(!sidebarOpen)}
+            onOpenTemplates={() => setTemplatesModalOpen(true)}
           />
         )}
 
         {/* Central Stage Canvas */}
-        <Stage />
+        <Suspense fallback={<StageFallback />}>
+          <Stage onOpenTemplates={() => setTemplatesModalOpen(true)} />
+        </Suspense>
 
         {/* Right side Forge Customization panel */}
         {!isFullscreen && forgeOpen && (
-          <TheForge onClose={() => setForgeOpen(false)} />
+          <Suspense fallback={<OverlayFallback />}>
+            <TheForge onClose={() => setForgeOpen(false)} />
+          </Suspense>
         )}
       </div>
 
@@ -942,34 +1055,102 @@ function App() {
 
       {/* Overlay modals */}
       {statsOpen && (
-        <StatsPanel onClose={() => setStatsOpen(false)} />
+        <Suspense fallback={<OverlayFallback />}>
+          <StatsPanel onClose={() => setStatsOpen(false)} />
+        </Suspense>
       )}
 
       {pomodoroOpen && (
-        <PomodoroOverlay
-          onClose={() => setPomodoroOpen(false)}
-          onRequestEmergencyExit={() => {
-            setPomodoroOpen(false);
-            setEmergencyExitOpen(true);
-          }}
-        />
+        <Suspense fallback={<OverlayFallback />}>
+          <PomodoroOverlay
+            onClose={() => setPomodoroOpen(false)}
+            onRequestEmergencyExit={() => {
+              setPomodoroOpen(false);
+              setEmergencyExitOpen(true);
+            }}
+          />
+        </Suspense>
       )}
 
       {emergencyExitOpen && (
-        <EmergencyExitModal
-          onCancel={() => setEmergencyExitOpen(false)}
-          onConfirmExit={(reason) => {
-            emergencyExitFocus(reason);
-            setEmergencyExitOpen(false);
-            if (document.fullscreenElement) {
-              document.exitFullscreen().catch(() => {});
-            }
-          }}
-        />
+        <Suspense fallback={<OverlayFallback />}>
+          <EmergencyExitModal
+            onCancel={() => setEmergencyExitOpen(false)}
+            onConfirmExit={(reason) => {
+              emergencyExitFocus(reason);
+              setEmergencyExitOpen(false);
+              if (document.fullscreenElement) {
+                document.exitFullscreen().catch(() => {});
+              }
+            }}
+          />
+        </Suspense>
       )}
 
       {extensionModalOpen && (
-        <ExtensionModal onClose={() => setExtensionModalOpen(false)} />
+        <Suspense fallback={<OverlayFallback />}>
+          <ExtensionModal onClose={() => setExtensionModalOpen(false)} />
+        </Suspense>
+      )}
+
+      {templatesModalOpen && (
+        <Suspense fallback={<OverlayFallback />}>
+          <TemplatesModal
+            canApplyToCurrent={Boolean(activeWS && activeWS.tiles.length === 0)}
+            onCreateFromTemplate={(templateId) => {
+              createWorkspaceFromTemplate(templateId);
+              setTemplatesModalOpen(false);
+            }}
+            onApplyToCurrent={(templateId) => {
+              applyTemplateToActiveWorkspace(templateId);
+              setTemplatesModalOpen(false);
+            }}
+            onClose={() => setTemplatesModalOpen(false)}
+          />
+        </Suspense>
+      )}
+
+      {commandPaletteOpen && (
+        <Suspense fallback={<OverlayFallback />}>
+          <CommandPalette
+            isFocusLocked={isFocusLocked}
+            onOpenTemplates={() => setTemplatesModalOpen(true)}
+            onOpenAtmosphere={() => {
+              setAtmosphereAnchor('navbar');
+              setAtmosphereOpen(true);
+            }}
+            onOpenPomodoro={() => setPomodoroOpen(true)}
+            onOpenStats={() => setStatsOpen(true)}
+            onOpenFlashcards={() => setFlashcardsOpen(true)}
+            onOpenForge={() => setForgeOpen(true)}
+            onOpenBackup={() => setBackupModalOpen(true)}
+            onOpenExtension={() => setExtensionModalOpen(true)}
+            onToggleFullscreen={toggleFullscreen}
+            onClose={() => setCommandPaletteOpen(false)}
+          />
+        </Suspense>
+      )}
+
+      {flashcardsOpen && (
+        <Suspense fallback={<OverlayFallback />}>
+          <FlashcardsModal onClose={() => setFlashcardsOpen(false)} />
+        </Suspense>
+      )}
+
+      {backupModalOpen && (
+        <Suspense fallback={<OverlayFallback />}>
+          <BackupModal
+            profileId={activeProfile.id}
+            profileName={activeProfile.name}
+            profileCreatedAt={activeProfile.createdAt}
+            isFocusLocked={isFocusLocked}
+            onRestored={(restoredMode) => {
+              setRestoreNonce((n) => n + 1);
+              setViewMode(restoredMode);
+            }}
+            onClose={() => setBackupModalOpen(false)}
+          />
+        </Suspense>
       )}
 
     </div>

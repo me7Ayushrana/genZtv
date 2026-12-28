@@ -116,6 +116,60 @@ const readAllEntries = (db: IDBDatabase): Promise<Array<[IDBValidKey, unknown]>>
   });
 };
 
+export interface StoredFileEntry {
+  key: string;
+  blob: Blob;
+}
+
+export const getAllFileEntries = async (profileId?: string | null): Promise<StoredFileEntry[]> => {
+  const resolvedId = profileId ?? getActiveProfileId();
+  if (!resolvedId || typeof indexedDB === 'undefined') return [];
+  const db = await initDB(resolvedId);
+  try {
+    const rawEntries = await readAllEntries(db);
+    const result: StoredFileEntry[] = [];
+    for (const [key, value] of rawEntries) {
+      if (typeof key === 'string' && value instanceof Blob) {
+        result.push({ key, blob: value });
+      }
+    }
+    return result;
+  } finally {
+    db.close();
+  }
+};
+
+export const replaceAllFileEntries = async (
+  entries: StoredFileEntry[],
+  profileId?: string | null
+): Promise<void> => {
+  const resolvedId = profileId ?? getActiveProfileId();
+  if (!resolvedId || typeof indexedDB === 'undefined') {
+    throw new Error('No active profile to restore files into.');
+  }
+  const db = await initDB(resolvedId);
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(STORE_NAME, 'readwrite');
+    const store = tx.objectStore(STORE_NAME);
+    store.clear();
+    for (const entry of entries) {
+      store.put(entry.blob, entry.key);
+    }
+    tx.oncomplete = () => {
+      db.close();
+      resolve();
+    };
+    tx.onerror = () => {
+      db.close();
+      reject(tx.error || new Error('Failed to write restored files to IndexedDB.'));
+    };
+    tx.onabort = () => {
+      db.close();
+      reject(tx.error || new Error('IndexedDB restore transaction was aborted.'));
+    };
+  });
+};
+
 /**
  * Moves any blobs stored in the legacy shared IndexedDB (`aetherdeck-db`)
  * into the first profile's isolated database, then deletes the legacy DB.

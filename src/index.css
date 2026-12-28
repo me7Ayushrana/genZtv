@@ -253,3 +253,30 @@ aside h1, aside h2, aside h3, aside h4, aside h5, aside h6,
   font-size: var(--aether-font-size) !important;
   font-weight: var(--aether-font-weight) !important;
 }
+
+/* Clickable video timestamp pills inside WordDeck notes */
+.genztv-timestamp {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 7px;
+  margin: 0 2px;
+  border-radius: 6px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.85em;
+  font-weight: 600;
+  line-height: 1.45;
+  color: #e50914;
+  background: rgba(229, 9, 20, 0.12);
+  border: 1px solid rgba(229, 9, 20, 0.3);
+  cursor: pointer;
+  user-select: none;
+  vertical-align: baseline;
+  transition: background-color 0.15s ease, transform 0.15s ease;
+}
+
+.genztv-timestamp:hover,
+.genztv-timestamp:focus-visible {
+  background: rgba(229, 9, 20, 0.22);
+  outline: 2px solid rgba(229, 9, 20, 0.5);
+  outline-offset: 1px;
+}

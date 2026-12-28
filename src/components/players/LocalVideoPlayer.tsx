@@ -2,6 +2,7 @@ import React, { useState, useRef, useEffect } from 'react';
 import type { Tile } from '../../types';
 import { useWorkspaceStore } from '../../store/useWorkspace';
 import { saveFileBlob, getFileBlob, deleteFileBlob } from '../../utils/db';
+import { registerVideoController, markVideoActive } from '../../utils/videoSync';
 import { Film, Upload, RefreshCw } from 'lucide-react';
 
 interface LocalVideoPlayerProps {
@@ -137,6 +138,31 @@ export const LocalVideoPlayer: React.FC<LocalVideoPlayerProps> = ({ tile }) => {
       updateTileSettings(tile.id, { currentTime: Math.floor(v.currentTime) });
     }
   };
+
+  // Register live local video controller for timestamped notes
+  useEffect(() => {
+    if (!isLoaded) return;
+    return registerVideoController({
+      tileId: tile.id,
+      title: tile.title,
+      getCurrentTime: () => {
+        const v = videoRef.current;
+        if (v && !isNaN(v.currentTime) && v.currentTime >= 0) return v.currentTime;
+        return tile.settings.currentTime ?? 0;
+      },
+      seekTo: (seconds, autoPlay = true) => {
+        const v = videoRef.current;
+        const target = Math.max(0, seconds);
+        if (v) {
+          v.currentTime = target;
+          if (autoPlay) v.play().catch(() => {});
+          markVideoActive(tile.id);
+        } else {
+          updateTileSettings(tile.id, { currentTime: Math.floor(target) });
+        }
+      },
+    });
+  }, [isLoaded, tile.id, tile.title, tile.settings.currentTime, updateTileSettings]);
 
   if (!isLoaded) {
     return (

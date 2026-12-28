@@ -1,15 +1,7 @@
-import React, { useRef, useState, useEffect } from 'react';
+import React, { Suspense, lazy, useRef, useState, useEffect } from 'react';
 import { useWorkspaceStore } from '../../store/useWorkspace';
 import { useProductivityStore } from '../../store/useProductivity';
 import { TileWrapper } from './TileWrapper';
-import { YoutubePlayer } from '../players/YoutubePlayer';
-import { PDFViewer } from '../viewers/PDFViewer';
-import { NoteTile } from '../viewers/NoteTile';
-import { ImageViewer } from '../viewers/ImageViewer';
-import { WebsiteEmbed } from '../viewers/WebsiteEmbed';
-import { LocalVideoPlayer } from '../players/LocalVideoPlayer';
-import { LocalAudioPlayer } from '../players/LocalAudioPlayer';
-import { InteractiveFileViewer } from '../viewers/InteractiveFileViewer';
 import {
   ZoomIn,
   ZoomOut,
@@ -24,9 +16,67 @@ import {
   Music,
   Maximize2,
   LayoutGrid,
+  LayoutTemplate,
+  History,
+  Undo2,
+  Trash2,
+  Loader2,
 } from 'lucide-react';
 
-export const Stage: React.FC = () => {
+const YoutubePlayer = lazy(() =>
+  import('../players/YoutubePlayer').then((m) => ({ default: m.YoutubePlayer }))
+);
+const PDFViewer = lazy(() =>
+  import('../viewers/PDFViewer').then((m) => ({ default: m.PDFViewer }))
+);
+const NoteTile = lazy(() =>
+  import('../viewers/NoteTile').then((m) => ({ default: m.NoteTile }))
+);
+const ImageViewer = lazy(() =>
+  import('../viewers/ImageViewer').then((m) => ({ default: m.ImageViewer }))
+);
+const WebsiteEmbed = lazy(() =>
+  import('../viewers/WebsiteEmbed').then((m) => ({ default: m.WebsiteEmbed }))
+);
+const LocalVideoPlayer = lazy(() =>
+  import('../players/LocalVideoPlayer').then((m) => ({ default: m.LocalVideoPlayer }))
+);
+const LocalAudioPlayer = lazy(() =>
+  import('../players/LocalAudioPlayer').then((m) => ({ default: m.LocalAudioPlayer }))
+);
+const InteractiveFileViewer = lazy(() =>
+  import('../viewers/InteractiveFileViewer').then((m) => ({ default: m.InteractiveFileViewer }))
+);
+
+const TileLoadingFallback: React.FC = () => (
+  <div
+    role="status"
+    aria-label="Loading tile"
+    className="w-full h-full flex items-center justify-center bg-aether-surface/60 text-aether-muted"
+  >
+    <div className="flex items-center gap-2 text-xs">
+      <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
+      <span>Loading...</span>
+    </div>
+  </div>
+);
+
+interface StageProps {
+  onOpenTemplates?: () => void;
+}
+
+const formatRelativeTime = (ts: number): string => {
+  const diffSec = Math.max(0, Math.round((Date.now() - ts) / 1000));
+  if (diffSec < 10) return 'just now';
+  if (diffSec < 60) return `${diffSec}s ago`;
+  const m = Math.floor(diffSec / 60);
+  if (m < 60) return `${m}m ago`;
+  const h = Math.floor(m / 60);
+  if (h < 24) return `${h}h ago`;
+  return `${Math.floor(h / 24)}d ago`;
+};
+
+export const Stage: React.FC<StageProps> = ({ onOpenTemplates }) => {
   const { 
     workspaces, 
     activeWorkspaceId, 
@@ -36,7 +86,11 @@ export const Stage: React.FC = () => {
     setPanOffset, 
     resetCanvas,
     addTile,
-    removeTile
+    removeTile,
+    recentlyClosedTiles = [],
+    undoLastClosedTile,
+    restoreClosedTile,
+    clearRecentlyClosed,
   } = useWorkspaceStore();
 
   const activeWS = workspaces.find((w) => w.id === activeWorkspaceId);
@@ -48,8 +102,35 @@ export const Stage: React.FC = () => {
   const [isPanning, setIsPanning] = useState(false);
   const [spacePressed, setSpacePressed] = useState(false);
   const [showShortcuts, setShowShortcuts] = useState(false);
+  const [showRecentlyClosed, setShowRecentlyClosed] = useState(false);
+  const [undoToastId, setUndoToastId] = useState<string | null>(null);
+  const lastSeenClosedIdRef = useRef<string | null>(recentlyClosedTiles[0]?.id ?? null);
   const shortcutPanelRef = useRef<HTMLDivElement>(null);
   const shortcutBtnRef = useRef<HTMLButtonElement>(null);
+  const closedPanelRef = useRef<HTMLDivElement>(null);
+  const closedBtnRef = useRef<HTMLButtonElement>(null);
+
+  // Show Undo toast whenever a new tile is closed
+  useEffect(() => {
+    const newest = recentlyClosedTiles[0] ?? null;
+    if (!newest) {
+      lastSeenClosedIdRef.current = null;
+      setUndoToastId(null);
+      return;
+    }
+    if (newest.id !== lastSeenClosedIdRef.current) {
+      lastSeenClosedIdRef.current = newest.id;
+      setUndoToastId(newest.id);
+      const timer = window.setTimeout(() => {
+        setUndoToastId((curr) => (curr === newest.id ? null : curr));
+      }, 8000);
+      return () => window.clearTimeout(timer);
+    }
+  }, [recentlyClosedTiles]);
+
+  const undoToastEntry = undoToastId
+    ? recentlyClosedTiles.find((e) => e.id === undoToastId) ?? null
+    : null;
 
   // Keep activeTileId pointing at a real tile in the active workspace
   useEffect(() => {
@@ -62,6 +143,18 @@ export const Stage: React.FC = () => {
       setActiveTileId(activeWS.tiles[0].id);
     }
   }, [activeWS, activeTileId, isTabView]);
+
+  // Listen for Command Palette & timestamp jump focus events
+  useEffect(() => {
+    const onFocusTile = (e: Event) => {
+      const detail = (e as CustomEvent<{ tileId?: string }>).detail;
+      if (detail?.tileId) {
+        setActiveTileId(detail.tileId);
+      }
+    };
+    window.addEventListener('genztv:focus-tile', onFocusTile);
+    return () => window.removeEventListener('genztv:focus-tile', onFocusTile);
+  }, []);
 
   const getTileIcon = (type: string) => {
     switch (type) {
@@ -79,20 +172,59 @@ export const Stage: React.FC = () => {
     }
   };
 
-  // Click-outside to dismiss shortcut panel
+  // Click-outside & Escape to dismiss shortcut panel / recently closed popover
   useEffect(() => {
-    if (!showShortcuts) return;
+    if (!showShortcuts && !showRecentlyClosed) return;
     const handleClickOutside = (e: MouseEvent) => {
       if (
+        showShortcuts &&
         shortcutPanelRef.current && !shortcutPanelRef.current.contains(e.target as Node) &&
         shortcutBtnRef.current && !shortcutBtnRef.current.contains(e.target as Node)
       ) {
         setShowShortcuts(false);
       }
+      if (
+        showRecentlyClosed &&
+        closedPanelRef.current && !closedPanelRef.current.contains(e.target as Node) &&
+        closedBtnRef.current && !closedBtnRef.current.contains(e.target as Node)
+      ) {
+        setShowRecentlyClosed(false);
+      }
+    };
+    const handleEsc = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setShowShortcuts(false);
+        setShowRecentlyClosed(false);
+      }
     };
     document.addEventListener('mousedown', handleClickOutside);
-    return () => document.removeEventListener('mousedown', handleClickOutside);
-  }, [showShortcuts]);
+    window.addEventListener('keydown', handleEsc);
+    return () => {
+      document.removeEventListener('mousedown', handleClickOutside);
+      window.removeEventListener('keydown', handleEsc);
+    };
+  }, [showShortcuts, showRecentlyClosed]);
+
+  // Ctrl/Cmd + Z: Undo last closed tile when not typing inside an editor/input
+  useEffect(() => {
+    const handleUndoShortcut = (e: KeyboardEvent) => {
+      if (isFocusLocked) return;
+      if (!(e.ctrlKey || e.metaKey) || e.shiftKey || e.altKey || e.key.toLowerCase() !== 'z') return;
+      const activeEl = document.activeElement as HTMLElement | null;
+      const tag = (activeEl?.tagName || '').toLowerCase();
+      if (tag === 'input' || tag === 'textarea' || tag === 'select' || activeEl?.isContentEditable) return;
+      if (recentlyClosedTiles.length === 0) return;
+
+      e.preventDefault();
+      const restoredId = undoLastClosedTile();
+      if (restoredId) {
+        setActiveTileId(restoredId);
+        setUndoToastId(null);
+      }
+    };
+    window.addEventListener('keydown', handleUndoShortcut);
+    return () => window.removeEventListener('keydown', handleUndoShortcut);
+  }, [isFocusLocked, recentlyClosedTiles.length, undoLastClosedTile]);
 
   // Keyboard detection for spacebar panning
   useEffect(() => {
@@ -166,26 +298,36 @@ export const Stage: React.FC = () => {
   }
 
   const renderTileContent = (tile: any) => {
+    let node: React.ReactNode;
     switch (tile.type) {
       case 'video':
-        return <YoutubePlayer tile={tile} />;
+        node = <YoutubePlayer tile={tile} />;
+        break;
       case 'pdf':
-        return <PDFViewer tile={tile} />;
+        node = <PDFViewer tile={tile} />;
+        break;
       case 'note':
-        return <NoteTile tile={tile} />;
+        node = <NoteTile tile={tile} />;
+        break;
       case 'image':
-        return <ImageViewer tile={tile} />;
+        node = <ImageViewer tile={tile} />;
+        break;
       case 'website':
-        return <WebsiteEmbed tile={tile} />;
+        node = <WebsiteEmbed tile={tile} />;
+        break;
       case 'local_video':
-        return <LocalVideoPlayer tile={tile} />;
+        node = <LocalVideoPlayer tile={tile} />;
+        break;
       case 'local_audio':
-        return <LocalAudioPlayer tile={tile} />;
+        node = <LocalAudioPlayer tile={tile} />;
+        break;
       case 'file':
-        return <InteractiveFileViewer tile={tile} />;
+        node = <InteractiveFileViewer tile={tile} />;
+        break;
       default:
         return <div className="p-4 text-center text-xs">Unsupported tile format</div>;
     }
+    return <Suspense fallback={<TileLoadingFallback />}>{node}</Suspense>;
   };
 
   // Presets styling generator
@@ -209,9 +351,9 @@ export const Stage: React.FC = () => {
       onWheel={handleWheel}
     >
       {/* Tile Tab Navigation Panel */}
-      {activeWS.tiles.length > 0 && (
-        <div className="h-10 flex-shrink-0 w-full glass-panel border-b border-aether-border/50 px-2.5 flex items-center justify-between gap-2 z-30 select-none">
-          <div className="flex-1 min-w-0 flex items-center gap-1 overflow-x-auto scrollbar-thin py-1">
+      {(activeWS.tiles.length > 0 || recentlyClosedTiles.length > 0) && (
+        <div className="h-10 flex-shrink-0 w-full glass-panel border-b border-aether-border/50 px-2.5 flex items-center justify-between gap-2 z-30 select-none relative">
+          <div className="flex-1 min-w-0 flex items-center gap-1 overflow-x-auto scrollbar-thin py-1" role="tablist" aria-label="Workspace tiles">
             {activeWS.tiles.map((tile) => {
               const Icon = getTileIcon(tile.type);
               const isSelected = effectiveActiveTileId === tile.id;
@@ -219,16 +361,23 @@ export const Stage: React.FC = () => {
                 <div
                   key={tile.id}
                   role="tab"
+                  tabIndex={0}
                   aria-selected={isSelected}
                   onClick={() => setActiveTileId(tile.id)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      setActiveTileId(tile.id);
+                    }
+                  }}
                   title={tile.title}
-                  className={`group flex items-center gap-1.5 pl-2.5 pr-1.5 py-1 rounded-md text-xs cursor-pointer transition-colors flex-shrink-0 max-w-[200px] border ${
+                  className={`group flex items-center gap-1.5 pl-2.5 pr-1.5 py-1 rounded-md text-xs cursor-pointer transition-colors flex-shrink-0 max-w-[200px] border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-aether-primary ${
                     isSelected
                       ? 'bg-aether-text/[0.1] border-aether-border/60 text-aether-text font-medium'
                       : 'bg-transparent border-transparent text-aether-muted hover:text-aether-text hover:bg-aether-text/[0.05]'
                   }`}
                 >
-                  <Icon className="w-3.5 h-3.5 flex-shrink-0 opacity-80" />
+                  <Icon className="w-3.5 h-3.5 flex-shrink-0 opacity-80" aria-hidden="true" />
                   <span className="truncate">{tile.title}</span>
                   <button
                     type="button"
@@ -237,42 +386,133 @@ export const Stage: React.FC = () => {
                       e.stopPropagation();
                       if (!isFocusLocked) removeTile(tile.id);
                     }}
+                    aria-label={isFocusLocked ? `${tile.title} locked during focus session` : `Close ${tile.title}`}
                     title={isFocusLocked ? 'Locked during focus session' : `Close ${tile.title}`}
-                    className={`p-0.5 rounded transition-colors flex-shrink-0 ${
+                    className={`p-0.5 rounded transition-colors flex-shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-aether-primary focus:opacity-100 ${
                       isFocusLocked
                         ? 'opacity-30 cursor-not-allowed'
-                        : 'opacity-0 group-hover:opacity-100 hover:bg-aether-text/[0.1] hover:text-red-400'
+                        : 'opacity-70 sm:opacity-0 sm:group-hover:opacity-100 hover:bg-aether-text/[0.1] hover:text-red-400'
                     }`}
                   >
-                    <X className="w-3 h-3" />
+                    <X className="w-3 h-3" aria-hidden="true" />
                   </button>
                 </div>
               );
             })}
           </div>
 
-          <button
-            type="button"
-            onClick={() => setIsTabView((prev) => !prev)}
-            className={`px-2.5 py-1 rounded-md text-[11px] font-medium flex items-center gap-1.5 flex-shrink-0 border transition-colors ${
-              isTabView
-                ? 'bg-aether-text text-aether-bg border-aether-text'
-                : 'bg-transparent text-aether-muted border-aether-border/60 hover:text-aether-text hover:bg-aether-text/[0.06]'
-            }`}
-            title={isTabView ? 'Switch back to Split / Canvas view' : 'Focus active tile full-screen inside workspace'}
-          >
-            {isTabView ? (
-              <>
-                <LayoutGrid className="w-3 h-3" />
-                <span className="hidden sm:inline">Split</span>
-              </>
-            ) : (
-              <>
-                <Maximize2 className="w-3 h-3" />
-                <span className="hidden sm:inline">Tabs</span>
-              </>
+          <div className="flex items-center gap-1.5 flex-shrink-0">
+            {recentlyClosedTiles.length > 0 && (
+              <div className="relative">
+                <button
+                  ref={closedBtnRef}
+                  type="button"
+                  disabled={isFocusLocked}
+                  aria-expanded={showRecentlyClosed}
+                  aria-haspopup="menu"
+                  onClick={() => {
+                    if (!isFocusLocked) setShowRecentlyClosed((prev) => !prev);
+                  }}
+                  title={isFocusLocked ? 'Locked during focus session' : 'Recently closed tiles (Ctrl/Cmd+Z)'}
+                  className={`px-2 py-1 rounded-md text-[11px] font-medium flex items-center gap-1.5 border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-aether-primary ${
+                    isFocusLocked
+                      ? 'opacity-40 cursor-not-allowed border-aether-border/40 text-aether-muted'
+                      : showRecentlyClosed
+                      ? 'bg-aether-text/[0.14] text-aether-text border-aether-border/70'
+                      : 'bg-transparent text-aether-muted border-aether-border/60 hover:text-aether-text hover:bg-aether-text/[0.06]'
+                  }`}
+                >
+                  <History className="w-3 h-3" aria-hidden="true" />
+                  <span className="hidden md:inline">Closed</span>
+                  <span className="font-mono text-[10px] px-1 rounded bg-aether-text/[0.1] text-aether-text">
+                    {recentlyClosedTiles.length}
+                  </span>
+                </button>
+
+                {showRecentlyClosed && (
+                  <div
+                    ref={closedPanelRef}
+                    role="menu"
+                    aria-label="Recently closed tiles"
+                    className="absolute right-0 top-full mt-2 w-72 sm:w-80 max-h-80 overflow-y-auto glass-panel bg-aether-surface border border-aether-border/60 rounded-xl shadow-2xl p-2 z-50 flex flex-col gap-1"
+                  >
+                    <div className="flex items-center justify-between px-2 py-1.5 border-b border-aether-border/30">
+                      <span className="text-[10px] font-semibold uppercase tracking-wider text-aether-muted">
+                        Recently Closed ({recentlyClosedTiles.length})
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          clearRecentlyClosed();
+                          setShowRecentlyClosed(false);
+                        }}
+                        className="text-[10px] text-aether-muted hover:text-red-400 flex items-center gap-1 px-1.5 py-0.5 rounded hover:bg-aether-text/[0.06] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-aether-primary"
+                      >
+                        <Trash2 className="w-3 h-3" aria-hidden="true" /> Clear
+                      </button>
+                    </div>
+
+                    {recentlyClosedTiles.map((entry) => {
+                      const EntryIcon = getTileIcon(entry.tile.type);
+                      return (
+                        <div
+                          key={entry.id}
+                          role="menuitem"
+                          className="flex items-center justify-between gap-2 px-2 py-2 rounded-lg hover:bg-aether-text/[0.06] transition-colors"
+                        >
+                          <div className="flex items-center gap-2 min-w-0">
+                            <EntryIcon className="w-3.5 h-3.5 text-aether-muted flex-shrink-0" aria-hidden="true" />
+                            <div className="min-w-0">
+                              <div className="text-xs font-medium text-aether-text truncate">{entry.tile.title}</div>
+                              <div className="text-[10px] text-aether-muted truncate">
+                                {entry.workspaceName} · {formatRelativeTime(entry.closedAt)}
+                              </div>
+                            </div>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const restoredId = restoreClosedTile(entry.id);
+                              if (restoredId) setActiveTileId(restoredId);
+                              if (recentlyClosedTiles.length <= 1) setShowRecentlyClosed(false);
+                            }}
+                            className="px-2 py-1 rounded-md bg-aether-primary/15 hover:bg-aether-primary/25 border border-aether-primary/30 text-[11px] font-semibold text-aether-primary flex items-center gap-1 flex-shrink-0 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-aether-primary"
+                          >
+                            <Undo2 className="w-3 h-3" aria-hidden="true" /> Restore
+                          </button>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
             )}
-          </button>
+
+            {activeWS.tiles.length > 0 && (
+              <button
+                type="button"
+                onClick={() => setIsTabView((prev) => !prev)}
+                className={`px-2.5 py-1 rounded-md text-[11px] font-medium flex items-center gap-1.5 flex-shrink-0 border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-aether-primary ${
+                  isTabView
+                    ? 'bg-aether-text text-aether-bg border-aether-text'
+                    : 'bg-transparent text-aether-muted border-aether-border/60 hover:text-aether-text hover:bg-aether-text/[0.06]'
+                }`}
+                title={isTabView ? 'Switch back to Split / Canvas view' : 'Focus active tile full-screen inside workspace'}
+              >
+                {isTabView ? (
+                  <>
+                    <LayoutGrid className="w-3 h-3" aria-hidden="true" />
+                    <span className="hidden sm:inline">Split</span>
+                  </>
+                ) : (
+                  <>
+                    <Maximize2 className="w-3 h-3" aria-hidden="true" />
+                    <span className="hidden sm:inline">Tabs</span>
+                  </>
+                )}
+              </button>
+            )}
+          </div>
         </div>
       )}
 
@@ -341,35 +581,54 @@ export const Stage: React.FC = () => {
               <p className="text-xs text-aether-muted leading-relaxed mb-5">
                 Pick a tool from the sidebar or start with a quick tile.
               </p>
-              <div className="flex items-center gap-2 justify-center">
-                <button
-                  onClick={() => {
-                    if (!isFocusLocked) addTile('video', 'https://www.youtube.com/watch?v=jfKfPfyJRdk');
-                  }}
-                  disabled={isFocusLocked}
-                  title={isFocusLocked ? 'Locked during focus session' : 'Add video tile'}
-                  className={`flex-1 py-2 px-3 rounded-lg text-xs transition-all font-medium ${
-                    isFocusLocked
-                      ? 'bg-aether-text/[0.05] text-aether-muted/40 cursor-not-allowed'
-                      : 'bg-aether-text text-aether-bg hover:opacity-90'
-                  }`}
-                >
-                  Add Video
-                </button>
-                <button
-                  onClick={() => {
-                    if (!isFocusLocked) addTile('note');
-                  }}
-                  disabled={isFocusLocked}
-                  title={isFocusLocked ? 'Locked during focus session' : 'Add notes tile'}
-                  className={`flex-1 py-2 px-3 rounded-lg border text-xs transition-all font-medium ${
-                    isFocusLocked
-                      ? 'border-aether-border/30 text-aether-muted/40 cursor-not-allowed'
-                      : 'bg-transparent border-aether-border/70 text-aether-text hover:bg-aether-text/[0.06]'
-                  }`}
-                >
-                  Add Notes
-                </button>
+              <div className="flex flex-col gap-2">
+                <div className="flex items-center gap-2 justify-center">
+                  <button
+                    onClick={() => {
+                      if (!isFocusLocked) addTile('video', 'https://www.youtube.com/watch?v=jfKfPfyJRdk');
+                    }}
+                    disabled={isFocusLocked}
+                    title={isFocusLocked ? 'Locked during focus session' : 'Add video tile'}
+                    className={`flex-1 py-2 px-3 rounded-lg text-xs transition-all font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-aether-primary ${
+                      isFocusLocked
+                        ? 'bg-aether-text/[0.05] text-aether-muted/40 cursor-not-allowed'
+                        : 'bg-aether-text text-aether-bg hover:opacity-90'
+                    }`}
+                  >
+                    Add Video
+                  </button>
+                  <button
+                    onClick={() => {
+                      if (!isFocusLocked) addTile('note');
+                    }}
+                    disabled={isFocusLocked}
+                    title={isFocusLocked ? 'Locked during focus session' : 'Add notes tile'}
+                    className={`flex-1 py-2 px-3 rounded-lg border text-xs transition-all font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-aether-primary ${
+                      isFocusLocked
+                        ? 'border-aether-border/30 text-aether-muted/40 cursor-not-allowed'
+                        : 'bg-transparent border-aether-border/70 text-aether-text hover:bg-aether-text/[0.06]'
+                    }`}
+                  >
+                    Add Notes
+                  </button>
+                </div>
+                {onOpenTemplates && (
+                  <button
+                    type="button"
+                    disabled={isFocusLocked}
+                    onClick={() => {
+                      if (!isFocusLocked) onOpenTemplates();
+                    }}
+                    className={`w-full py-2 px-3 rounded-lg border text-xs font-medium flex items-center justify-center gap-1.5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-aether-primary ${
+                      isFocusLocked
+                        ? 'border-aether-border/25 text-aether-muted/40 cursor-not-allowed'
+                        : 'bg-aether-text/[0.04] border-aether-border/50 text-aether-muted hover:text-aether-text hover:bg-aether-text/[0.08]'
+                    }`}
+                  >
+                    <LayoutTemplate className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>Start from Template</span>
+                  </button>
+                )}
               </div>
             </div>
           </div>
@@ -463,6 +722,38 @@ export const Stage: React.FC = () => {
         )}
       </div>
       
+      {/* Undo Close Tile Toast */}
+      {undoToastEntry && !isFocusLocked && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="absolute bottom-6 left-1/2 -translate-x-1/2 z-50 glass-panel bg-aether-surface/95 border border-aether-border/70 rounded-xl shadow-2xl px-3.5 py-2 flex items-center gap-3 max-w-[90vw]"
+        >
+          <span className="text-xs text-aether-text truncate max-w-[200px] sm:max-w-[280px]">
+            Closed <strong>{undoToastEntry.tile.title}</strong>
+          </span>
+          <button
+            type="button"
+            onClick={() => {
+              const restoredId = restoreClosedTile(undoToastEntry.id);
+              if (restoredId) setActiveTileId(restoredId);
+              setUndoToastId(null);
+            }}
+            className="px-2.5 py-1 rounded-md bg-aether-primary hover:bg-aether-primary-hover text-white text-xs font-semibold flex items-center gap-1 flex-shrink-0 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-aether-primary"
+          >
+            <Undo2 className="w-3 h-3" aria-hidden="true" /> Undo
+          </button>
+          <button
+            type="button"
+            onClick={() => setUndoToastId(null)}
+            aria-label="Dismiss notification"
+            className="p-1 rounded text-aether-muted hover:text-aether-text hover:bg-aether-text/[0.08] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-aether-primary"
+          >
+            <X className="w-3.5 h-3.5" aria-hidden="true" />
+          </button>
+        </div>
+      )}
+
       {/* Dynamic space-to-pan status bar */}
       {spacePressed && (
         <div className="absolute bottom-4 left-1/2 transform -translate-x-1/2 bg-black/60 backdrop-blur-md px-3 py-1 rounded-full text-[10px] text-aether-muted pointer-events-none flex items-center gap-1.5 border border-white/5 z-40">
@@ -490,6 +781,8 @@ export const Stage: React.FC = () => {
             </div>
             <div className="flex flex-col gap-1.5">
               {[
+                ['Ctrl/Cmd+K', 'Quick Search'],
+                ['Ctrl/Cmd+Z', 'Undo Close Tile'],
                 ['Ctrl+Shift+F', 'Theme Forge'],
                 ['Ctrl+Shift+P', 'Focus Timer'],
                 ['Ctrl+Shift+S', 'Statistics'],

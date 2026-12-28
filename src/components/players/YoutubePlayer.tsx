@@ -3,6 +3,7 @@ import type { Tile } from '../../types';
 import { useWorkspaceStore } from '../../store/useWorkspace';
 import { useProductivityStore } from '../../store/useProductivity';
 import { getYoutubeId, formatTime } from '../../utils/urlHelper';
+import { registerVideoController, markVideoActive } from '../../utils/videoSync';
 import { 
   Play, Pause, Volume2, VolumeX, RotateCcw, 
   Bookmark, Music, Film, ChevronDown, Check, Maximize, Minimize
@@ -343,9 +344,46 @@ export const YoutubePlayer: React.FC<YoutubePlayerProps> = ({ tile }) => {
     };
   }, [tile.id, updateTileSettings]);
 
+  // Register live video controller for timestamped notes & Ctrl+K jumping
+  useEffect(() => {
+    return registerVideoController({
+      tileId: tile.id,
+      title: tile.title,
+      getCurrentTime: () => {
+        try {
+          if (playerRef.current && typeof playerRef.current.getCurrentTime === 'function') {
+            const t = playerRef.current.getCurrentTime();
+            if (typeof t === 'number' && !isNaN(t) && t >= 0) return t;
+          }
+        } catch {
+          // ignore
+        }
+        return currentTimeRef.current || tile.settings.currentTime || 0;
+      },
+      seekTo: (seconds, autoPlay = true) => {
+        const target = Math.max(0, seconds);
+        try {
+          if (playerRef.current && typeof playerRef.current.seekTo === 'function') {
+            playerRef.current.seekTo(target, true);
+            setCurrentTime(target);
+            if (autoPlay && typeof playerRef.current.playVideo === 'function') {
+              playerRef.current.playVideo();
+            }
+            markVideoActive(tile.id);
+          } else {
+            updateTileSettings(tile.id, { currentTime: Math.floor(target) });
+          }
+        } catch {
+          updateTileSettings(tile.id, { currentTime: Math.floor(target) });
+        }
+      },
+    });
+  }, [tile.id, tile.title, tile.settings.currentTime, updateTileSettings]);
+
   // Sync seek and watch metrics loops
   useEffect(() => {
     if (isPlaying) {
+      markVideoActive(tile.id);
       progressIntervalRef.current = window.setInterval(() => {
         if (playerRef.current && typeof playerRef.current.getCurrentTime === 'function') {
           setCurrentTime(playerRef.current.getCurrentTime());

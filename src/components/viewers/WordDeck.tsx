@@ -4,9 +4,13 @@ import { WordDeckStatusBar } from './WordDeckStatusBar';
 import { Ruler } from './Ruler';
 import { CommentsSidebar } from './CommentsSidebar';
 import type { DocComment } from '../../types/document';
-import { exportToDocx } from '../../utils/docxExporter';
-import { importDocxFile } from '../../utils/docxImporter';
-import { X, MessageSquare, Bold, Italic, Undo2, Redo2, Save, Minimize2 } from 'lucide-react';
+import { useWorkspaceStore } from '../../store/useWorkspace';
+import {
+  getActiveVideoSnapshot,
+  seekVideoTile,
+  formatTimestampLabel,
+} from '../../utils/videoSync';
+import { X, MessageSquare, Bold, Italic, Undo2, Redo2, Save, Minimize2, Clock } from 'lucide-react';
 
 interface WordDeckProps {
   initialHtml: string;
@@ -46,6 +50,86 @@ export const WordDeck: React.FC<WordDeckProps> = ({ initialHtml, onSave }) => {
   const [showFindReplace, setShowFindReplace] = useState(false);
   const [findText, setFindText] = useState('');
   const [replaceText, setReplaceText] = useState('');
+  const [timestampToast, setTimestampToast] = useState<string | null>(null);
+  const toastTimerRef = useRef<number | null>(null);
+
+  const showTimestampToast = (msg: string) => {
+    setTimestampToast(msg);
+    if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
+    toastTimerRef.current = window.setTimeout(() => setTimestampToast(null), 2400);
+  };
+
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
+    };
+  }, []);
+
+  const getCurrentWorkspaceTiles = () => {
+    const wsState = useWorkspaceStore.getState();
+    return wsState.workspaces.find((w) => w.id === wsState.activeWorkspaceId)?.tiles || [];
+  };
+
+  const handleInsertTimestamp = () => {
+    const snapshot = getActiveVideoSnapshot(getCurrentWorkspaceTiles());
+    if (!snapshot) {
+      showTimestampToast('Add a video tile in this workspace first.');
+      return;
+    }
+    const label = formatTimestampLabel(snapshot.seconds);
+    const pill = document.createElement('span');
+    pill.setAttribute('role', 'button');
+    pill.setAttribute('tabindex', '0');
+    pill.setAttribute('contenteditable', 'false');
+    pill.setAttribute('data-time', String(snapshot.seconds));
+    pill.setAttribute('data-tile-id', snapshot.tileId);
+    pill.setAttribute('title', `Jump to ${label} in ${snapshot.title}`);
+    pill.className = 'genztv-timestamp';
+    pill.textContent = label;
+
+    const space = document.createTextNode('\u00A0');
+    const editor = editorRef.current;
+    if (!editor) return;
+
+    editor.focus();
+    const sel = window.getSelection();
+    if (sel && sel.rangeCount > 0 && editor.contains(sel.anchorNode)) {
+      const range = sel.getRangeAt(0);
+      range.deleteContents();
+      range.insertNode(space);
+      range.insertNode(pill);
+      range.setStartAfter(space);
+      range.collapse(true);
+      sel.removeAllRanges();
+      sel.addRange(range);
+    } else {
+      editor.appendChild(pill);
+      editor.appendChild(space);
+    }
+
+    const updatedHtml = editor.innerHTML;
+    setHtml(updatedHtml);
+    onSave(updatedHtml);
+    setSaveStatus('saved');
+    showTimestampToast(`Inserted ${label} (${snapshot.title})`);
+  };
+
+  const handleTimestampActivation = (target: EventTarget | null) => {
+    const el = (target as HTMLElement | null)?.closest?.('.genztv-timestamp') as HTMLElement | null;
+    if (!el) return false;
+    const rawTime = el.getAttribute('data-time');
+    const seconds = rawTime ? parseInt(rawTime, 10) : NaN;
+    if (!Number.isFinite(seconds) || seconds < 0) return false;
+    const tileId = el.getAttribute('data-tile-id');
+    const result = seekVideoTile(tileId, seconds, getCurrentWorkspaceTiles());
+    const label = formatTimestampLabel(seconds);
+    if (result.ok) {
+      showTimestampToast(`Jumped to ${label}${result.title ? ` (${result.title})` : ''}`);
+    } else {
+      showTimestampToast('Open a video tile in this workspace to jump.');
+    }
+    return true;
+  };
 
   // Styles states for Toolbar active checks
   const [activeFont, setActiveFont] = useState('Inter');
@@ -480,6 +564,7 @@ export const WordDeck: React.FC<WordDeckProps> = ({ initialHtml, onSave }) => {
   const handleImport = async (file: File) => {
     try {
       setSaveStatus('saving');
+      const { importDocxFile } = await import('../../utils/docxImporter');
       const parsedHtml = await importDocxFile(file);
       setHtml(parsedHtml);
       if (editorRef.current) {
@@ -498,6 +583,7 @@ export const WordDeck: React.FC<WordDeckProps> = ({ initialHtml, onSave }) => {
     const title = 'WordDeck Document';
     
     if (format === 'docx') {
+      const { exportToDocx } = await import('../../utils/docxExporter');
       const blob = await exportToDocx(html, title);
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
@@ -708,6 +794,26 @@ export const WordDeck: React.FC<WordDeckProps> = ({ initialHtml, onSave }) => {
         />
       )}
 
+      {/* 1b. Quick Timestamp Bar (insert clickable video jump link) */}
+      {viewMode !== 'focus' && (
+        <div className="px-3 py-1 bg-black/25 border-b border-white/5 flex items-center justify-between gap-2 text-[11px] select-none">
+          <button
+            type="button"
+            onClick={handleInsertTimestamp}
+            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-white/[0.06] hover:bg-white/[0.12] border border-white/10 text-aether-text/90 hover:text-white font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-aether-primary"
+            title="Insert clickable timestamp from the active video in this workspace"
+          >
+            <Clock className="w-3 h-3 text-aether-primary" aria-hidden="true" />
+            <span>Insert Timestamp</span>
+          </button>
+          {timestampToast && (
+            <span role="status" className="text-[10px] text-emerald-300 truncate">
+              {timestampToast}
+            </span>
+          )}
+        </div>
+      )}
+
       {/* 2. Horizontal Margin Ruler (hide if focus mode or disabled) */}
       {viewMode !== 'focus' && rulerVisible && (
         <Ruler zoom={zoom} />
@@ -765,6 +871,16 @@ export const WordDeck: React.FC<WordDeckProps> = ({ initialHtml, onSave }) => {
               contentEditable
               onInput={handleEditorInput}
               onSelect={handleEditorSelection}
+              onClick={(e) => {
+                handleTimestampActivation(e.target);
+              }}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                  if (handleTimestampActivation(e.target)) {
+                    e.preventDefault();
+                  }
+                }
+              }}
               className="w-full h-full min-h-[150px] outline-none select-text break-words pr-2"
               style={{
                 fontFamily: activeFont,

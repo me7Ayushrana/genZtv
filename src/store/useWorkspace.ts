@@ -3,16 +3,35 @@ import { persist } from 'zustand/middleware';
 import type { Tile, Workspace, TileType, BackgroundSettings } from '../types';
 import { useThemeStore } from './useTheme';
 import { createProfileScopedStorage } from '../utils/profileStorage';
+import {
+  WORKSPACE_TEMPLATES,
+  buildTilesFromTemplate,
+  type WorkspaceTemplateId,
+} from '../utils/templates';
+
+export interface ClosedTileEntry {
+  id: string;
+  workspaceId: string;
+  workspaceName: string;
+  tile: Tile;
+  closedAt: number;
+  index: number;
+}
+
+const MAX_RECENTLY_CLOSED = 20;
 
 interface WorkspaceState {
   workspaces: Workspace[];
   activeWorkspaceId: string;
   zoom: number;
   panOffset: { x: number; y: number };
+  recentlyClosedTiles: ClosedTileEntry[];
   
   // Navigation & Workspace CRUD
   setActiveWorkspace: (id: string) => void;
   createWorkspace: (name: string, layoutMode?: 'preset' | 'freeform') => string;
+  createWorkspaceFromTemplate: (templateId: WorkspaceTemplateId) => string | null;
+  applyTemplateToActiveWorkspace: (templateId: WorkspaceTemplateId) => boolean;
   deleteWorkspace: (id: string) => void;
   updateWorkspaceName: (id: string, name: string) => void;
   saveCurrentWorkspace: () => void;
@@ -29,6 +48,9 @@ interface WorkspaceState {
   // Tile Operations
   addTile: (type: TileType, contentUrl?: string) => void;
   removeTile: (tileId: string) => void;
+  undoLastClosedTile: () => string | null;
+  restoreClosedTile: (entryId: string) => string | null;
+  clearRecentlyClosed: () => void;
   updateTile: (tileId: string, updates: Partial<Tile>) => void;
   updateTileSettings: (tileId: string, settings: Partial<Tile['settings']>) => void;
   updateTilePosition: (tileId: string, x: number, y: number, w: number, h: number) => void;
@@ -175,6 +197,7 @@ export const useWorkspaceStore = create<WorkspaceState>()(
       activeWorkspaceId: 'study-workspace',
       zoom: 1.0,
       panOffset: { x: 0, y: 0 },
+      recentlyClosedTiles: [],
 
       setActiveWorkspace: (id) => {
         set({ activeWorkspaceId: id, zoom: 1.0, panOffset: { x: 0, y: 0 } });
@@ -206,6 +229,64 @@ export const useWorkspaceStore = create<WorkspaceState>()(
           panOffset: { x: 0, y: 0 }
         }));
         return id;
+      },
+
+      createWorkspaceFromTemplate: (templateId) => {
+        const template = WORKSPACE_TEMPLATES.find((t) => t.id === templateId);
+        if (!template) return null;
+        const seed = Date.now();
+        const id = `workspace-${template.id}-${seed}`;
+        const tiles = applyPresetPositions(
+          buildTilesFromTemplate(template, seed),
+          template.presetType
+        );
+        const newWS: Workspace = {
+          id,
+          name: template.name,
+          layoutMode: template.layoutMode,
+          presetType: template.presetType,
+          themeId: 'neon-dark',
+          bgSettings: { ...defaultBgSettings },
+          tiles,
+          createdAt: seed,
+          updatedAt: seed,
+        };
+        set((state) => ({
+          workspaces: [...state.workspaces, newWS],
+          activeWorkspaceId: id,
+          zoom: 1.0,
+          panOffset: { x: 0, y: 0 },
+        }));
+        return id;
+      },
+
+      applyTemplateToActiveWorkspace: (templateId) => {
+        const template = WORKSPACE_TEMPLATES.find((t) => t.id === templateId);
+        if (!template) return false;
+        const state = get();
+        const activeWS = state.workspaces.find((w) => w.id === state.activeWorkspaceId);
+        if (!activeWS) return false;
+        const seed = Date.now();
+        const tiles = applyPresetPositions(
+          buildTilesFromTemplate(template, seed),
+          template.presetType
+        );
+        set({
+          workspaces: state.workspaces.map((w) =>
+            w.id === state.activeWorkspaceId
+              ? {
+                  ...w,
+                  layoutMode: template.layoutMode,
+                  presetType: template.presetType,
+                  tiles,
+                  updatedAt: seed,
+                }
+              : w
+          ),
+          zoom: 1.0,
+          panOffset: { x: 0, y: 0 },
+        });
+        return true;
       },
 
       deleteWorkspace: (id) => set((state) => {
@@ -317,6 +398,22 @@ export const useWorkspaceStore = create<WorkspaceState>()(
         const activeWS = state.workspaces.find((workspace) => workspace.id === state.activeWorkspaceId);
         if (!activeWS) return {};
 
+        const idx = activeWS.tiles.findIndex((t) => t.id === tileId);
+        if (idx === -1) return {};
+        const removedTile = activeWS.tiles[idx];
+
+        const closedEntry: ClosedTileEntry = {
+          id: `closed-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+          workspaceId: activeWS.id,
+          workspaceName: activeWS.name,
+          tile: {
+            ...removedTile,
+            settings: { ...removedTile.settings },
+          },
+          closedAt: Date.now(),
+          index: idx,
+        };
+
         const nextTiles = activeWS.tiles.filter((t) => t.id !== tileId);
         const resolvedTiles = activeWS.layoutMode === 'preset'
           ? applyPresetPositions(nextTiles, activeWS.presetType)
@@ -325,9 +422,70 @@ export const useWorkspaceStore = create<WorkspaceState>()(
         return {
           workspaces: state.workspaces.map((w) =>
             w.id === state.activeWorkspaceId ? { ...w, tiles: resolvedTiles, updatedAt: Date.now() } : w
-          )
+          ),
+          recentlyClosedTiles: [closedEntry, ...(state.recentlyClosedTiles || [])].slice(0, MAX_RECENTLY_CLOSED),
         };
       }),
+
+      restoreClosedTile: (entryId) => {
+        const state = get();
+        const entry = (state.recentlyClosedTiles || []).find((e) => e.id === entryId);
+        if (!entry) return null;
+
+        const targetWS =
+          state.workspaces.find((w) => w.id === entry.workspaceId) ||
+          state.workspaces.find((w) => w.id === state.activeWorkspaceId);
+        if (!targetWS) return null;
+
+        if (entry.tile.type === 'video' && targetWS.tiles.filter((t) => t.type === 'video').length >= 4) {
+          alert('Maximum of 4 video tiles allowed simultaneously for system performance.');
+          return null;
+        }
+
+        // Ensure unique tile ID if an identical ID already exists in target workspace
+        const restoredTile: Tile = targetWS.tiles.some((t) => t.id === entry.tile.id)
+          ? {
+              ...entry.tile,
+              id: `tile-restored-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+              settings: { ...entry.tile.settings },
+            }
+          : {
+              ...entry.tile,
+              settings: { ...entry.tile.settings },
+            };
+
+        const insertIdx = Math.max(0, Math.min(targetWS.tiles.length, entry.index));
+        const nextTiles = [...targetWS.tiles];
+        nextTiles.splice(insertIdx, 0, restoredTile);
+        const resolvedTiles =
+          targetWS.layoutMode === 'preset'
+            ? applyPresetPositions(nextTiles, targetWS.presetType)
+            : nextTiles;
+
+        set({
+          workspaces: state.workspaces.map((w) =>
+            w.id === targetWS.id ? { ...w, tiles: resolvedTiles, updatedAt: Date.now() } : w
+          ),
+          activeWorkspaceId: targetWS.id,
+          recentlyClosedTiles: (state.recentlyClosedTiles || []).filter((e) => e.id !== entryId),
+        });
+
+        if (targetWS.themeId && targetWS.id !== state.activeWorkspaceId) {
+          try {
+            useThemeStore.getState().setActiveTheme(targetWS.themeId);
+          } catch {}
+        }
+
+        return restoredTile.id;
+      },
+
+      undoLastClosedTile: () => {
+        const latest = (get().recentlyClosedTiles || [])[0];
+        if (!latest) return null;
+        return get().restoreClosedTile(latest.id);
+      },
+
+      clearRecentlyClosed: () => set({ recentlyClosedTiles: [] }),
 
       updateTile: (tileId, updates) => set((state) => {
         const activeWS = state.workspaces.find((workspace) => workspace.id === state.activeWorkspaceId);
@@ -580,5 +738,6 @@ export const resetWorkspaceInMemory = () => {
     activeWorkspaceId: 'study-workspace',
     zoom: 1.0,
     panOffset: { x: 0, y: 0 },
+    recentlyClosedTiles: [],
   });
 };

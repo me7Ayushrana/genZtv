@@ -2,6 +2,7 @@ import React, { useRef, useState } from 'react';
 import type { Tile } from '../../types';
 import { useWorkspaceStore } from '../../store/useWorkspace';
 import { useProductivityStore } from '../../store/useProductivity';
+import { TileErrorBoundary } from './TileErrorBoundary';
 import { X, Move, Lock } from 'lucide-react';
 
 interface TileWrapperProps {
@@ -187,25 +188,34 @@ export const TileWrapper: React.FC<TileWrapperProps> = ({
         
         <div className="flex items-center gap-1.5 ml-2 flex-shrink-0">
           <button
-            onClick={() => {
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
               if (!isFocusLocked) removeTile(tile.id);
             }}
             disabled={isFocusLocked}
+            aria-label={isFocusLocked ? `${tile.title} locked during focus session` : `Close ${tile.title}`}
             title={isFocusLocked ? "Locked during focus session" : "Close tile"}
-            className={`tile-action-btn p-1 rounded transition-colors ${
+            className={`tile-action-btn p-1.5 rounded transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-aether-primary ${
               isFocusLocked
                 ? 'text-aether-muted/40 cursor-not-allowed'
                 : 'hover:bg-white/10 text-aether-muted hover:text-red-400'
             }`}
           >
-            <X className="w-3.5 h-3.5" />
+            <X className="w-3.5 h-3.5" aria-hidden="true" />
           </button>
         </div>
       </div>
 
       {/* Content Container (disable iframe pointer capture while dragging/resizing) */}
       <div className={`flex-1 min-h-0 relative bg-black/40 ${isDragging || isResizing ? 'pointer-events-none' : ''}`}>
-        {children}
+        <TileErrorBoundary
+          tileTitle={tile.title}
+          canClose={!isFocusLocked}
+          onClose={() => removeTile(tile.id)}
+        >
+          {children}
+        </TileErrorBoundary>
       </div>
 
       {/* Custom Resize Handle (Freeform Mode only, hidden during focus lock) */}

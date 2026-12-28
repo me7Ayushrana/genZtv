@@ -3,15 +3,20 @@ import { useWorkspaceStore } from '../store/useWorkspace';
 import { useThemeStore } from '../store/useTheme';
 import { useProductivityStore } from '../store/useProductivity';
 import { useProfileStore } from '../store/useProfile';
+import { useFlashcardsStore } from '../store/useFlashcards';
+import { OfflineStatusBadge } from './OfflineStatusBadge';
 import { 
   Monitor, LayoutGrid, Share2, Play, Pause, 
   RotateCcw, Sparkles, BarChart2, Check, Edit2, Sun, Moon, Timer,
-  Maximize2, Minimize2, Home, LogOut, Puzzle, SlidersHorizontal
+  Maximize2, Minimize2, Home, LogOut, Puzzle, SlidersHorizontal, HardDrive, Search, Brain
 } from 'lucide-react';
 
 interface HeaderProps {
   onGoHome: () => void;
+  onOpenSearch: () => void;
+  onOpenFlashcards: () => void;
   onOpenExtension: () => void;
+  onOpenBackup: () => void;
   onToggleAtmosphere: () => void;
   isAtmosphereOpen: boolean;
   onOpenStats: () => void;
@@ -23,7 +28,10 @@ interface HeaderProps {
 
 export const Header: React.FC<HeaderProps> = ({ 
   onGoHome,
+  onOpenSearch,
+  onOpenFlashcards,
   onOpenExtension,
+  onOpenBackup,
   onToggleAtmosphere,
   isAtmosphereOpen,
   onOpenStats, 
@@ -44,6 +52,10 @@ export const Header: React.FC<HeaderProps> = ({
   const { activeThemeId, setActiveTheme, themes } = useThemeStore();
   const { pomodoro, startPomodoro, pausePomodoro, resetPomodoro } = useProductivityStore();
   const { profiles, activeProfileId, logout } = useProfileStore();
+  const dueFlashcardsCount = useFlashcardsStore((s) => {
+    const now = Date.now();
+    return s.cards.filter((c) => c.dueAt <= now).length;
+  });
   const activeProfile = profiles.find((p) => p.id === activeProfileId);
   const isFocusLocked = pomodoro.isActive && pomodoro.type === 'focus';
   
@@ -185,10 +197,19 @@ export const Header: React.FC<HeaderProps> = ({
           </button>
           <button
             onClick={onOpenExtension}
-            className="p-1.5 rounded-md text-aether-muted hover:text-aether-text hover:bg-aether-text/[0.06] transition-colors"
+            aria-label="Extension"
+            className="p-1.5 rounded-md text-aether-muted hover:text-aether-text hover:bg-aether-text/[0.06] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-aether-primary"
             title="Extension"
           >
-            <Puzzle className="w-3.5 h-3.5" />
+            <Puzzle className="w-3.5 h-3.5" aria-hidden="true" />
+          </button>
+          <button
+            onClick={onOpenBackup}
+            aria-label="Backup and Restore"
+            className="p-1.5 rounded-md text-aether-muted hover:text-aether-text hover:bg-aether-text/[0.06] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-aether-primary"
+            title="Backup & Restore"
+          >
+            <HardDrive className="w-3.5 h-3.5" aria-hidden="true" />
           </button>
         </div>
       </div>
@@ -281,6 +302,19 @@ export const Header: React.FC<HeaderProps> = ({
         <div className="h-8 hidden sm:flex items-center bg-aether-bg/50 border border-aether-border/50 rounded-lg p-0.5">
           <button
             type="button"
+            onClick={onOpenSearch}
+            aria-label="Search (Ctrl+K)"
+            className="h-7 px-2 rounded-md flex items-center gap-1.5 text-xs text-aether-muted hover:text-aether-text hover:bg-aether-text/[0.08] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-aether-primary"
+            title="Search actions, workspaces, tiles, and files (Ctrl/Cmd+K)"
+          >
+            <Search className="w-3.5 h-3.5" aria-hidden="true" />
+            <kbd className="hidden 2xl:inline-block font-mono text-[9px] px-1 rounded bg-aether-text/[0.06] text-aether-muted">
+              Ctrl K
+            </kbd>
+          </button>
+          <div className="w-px h-3.5 bg-aether-border/50 mx-0.5" />
+          <button
+            type="button"
             data-atmosphere-trigger="true"
             onClick={onToggleAtmosphere}
             className={`relative h-7 px-2 rounded-md flex items-center gap-1.5 text-xs transition-colors ${
@@ -299,17 +333,38 @@ export const Header: React.FC<HeaderProps> = ({
           <div className="w-px h-3.5 bg-aether-border/50 mx-0.5" />
           <button
             onClick={onOpenStats}
-            className="h-7 w-7 rounded-md flex items-center justify-center text-aether-muted hover:text-aether-text hover:bg-aether-text/[0.08] transition-colors"
+            aria-label="Statistics"
+            className="h-7 w-7 rounded-md flex items-center justify-center text-aether-muted hover:text-aether-text hover:bg-aether-text/[0.08] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-aether-primary"
             title="Statistics"
           >
-            <BarChart2 className="w-3.5 h-3.5" />
+            <BarChart2 className="w-3.5 h-3.5" aria-hidden="true" />
+          </button>
+          <button
+            onClick={onOpenFlashcards}
+            aria-label={dueFlashcardsCount > 0 ? `Flashcards (${dueFlashcardsCount} due)` : 'Flashcards'}
+            className="relative h-7 w-7 rounded-md flex items-center justify-center text-aether-muted hover:text-aether-text hover:bg-aether-text/[0.08] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-aether-primary"
+            title={dueFlashcardsCount > 0 ? `Flashcards (${dueFlashcardsCount} due)` : 'Flashcards & Revision'}
+          >
+            <Brain className="w-3.5 h-3.5" aria-hidden="true" />
+            {dueFlashcardsCount > 0 && (
+              <span className="absolute top-0.5 right-0.5 w-1.5 h-1.5 rounded-full bg-aether-primary" />
+            )}
+          </button>
+          <button
+            onClick={onOpenBackup}
+            aria-label="Backup and Restore"
+            className="h-7 w-7 rounded-md flex items-center justify-center text-aether-muted hover:text-aether-text hover:bg-aether-text/[0.08] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-aether-primary"
+            title="Backup & Restore"
+          >
+            <HardDrive className="w-3.5 h-3.5" aria-hidden="true" />
           </button>
           <button
             onClick={onOpenForge}
-            className="h-7 w-7 rounded-md flex items-center justify-center text-aether-muted hover:text-aether-text hover:bg-aether-text/[0.08] transition-colors"
+            aria-label="Theme Forge"
+            className="h-7 w-7 rounded-md flex items-center justify-center text-aether-muted hover:text-aether-text hover:bg-aether-text/[0.08] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-aether-primary"
             title="Theme Forge"
           >
-            <Sparkles className="w-3.5 h-3.5" />
+            <Sparkles className="w-3.5 h-3.5" aria-hidden="true" />
           </button>
           <button
             onClick={handleThemeToggle}
@@ -326,6 +381,9 @@ export const Header: React.FC<HeaderProps> = ({
             {isFullscreen ? <Minimize2 className="w-3.5 h-3.5" /> : <Maximize2 className="w-3.5 h-3.5" />}
           </button>
         </div>
+
+        {/* Offline / Install PWA Status */}
+        <OfflineStatusBadge />
 
         {/* Single Primary Action: Share */}
         {activeWS && (
