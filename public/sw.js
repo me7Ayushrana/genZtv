@@ -45,8 +45,12 @@ self.addEventListener('fetch', (event) => {
 
   const url = new URL(req.url);
 
-  // Never cache cross-origin requests (YouTube, external embeds, CDNs) or serverless API endpoints
-  if (url.origin !== self.location.origin || url.pathname.startsWith('/api/')) {
+  // Never cache cross-origin requests, serverless APIs, or the optional launch intro video
+  if (
+    url.origin !== self.location.origin ||
+    url.pathname.startsWith('/api/') ||
+    url.pathname === '/intro-launch.mp4'
+  ) {
     return;
   }
 

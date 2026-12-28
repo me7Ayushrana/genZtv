@@ -1,9 +1,10 @@
-import React, { useRef, useState } from 'react';
+import React, { useRef, useState, useEffect } from 'react';
 import type { Tile } from '../../types';
 import { useWorkspaceStore } from '../../store/useWorkspace';
 import { useProductivityStore } from '../../store/useProductivity';
+import { getYoutubeId } from '../../utils/urlHelper';
 import { TileErrorBoundary } from './TileErrorBoundary';
-import { X, Move, Lock } from 'lucide-react';
+import { X, Move, Lock, Repeat2, Check } from 'lucide-react';
 
 interface TileWrapperProps {
   tile: Tile;
@@ -20,12 +21,77 @@ export const TileWrapper: React.FC<TileWrapperProps> = ({
   onSelect,
   children
 }) => {
-  const { updateTilePosition, removeTile, zoom } = useWorkspaceStore();
+  const { updateTile, updateTileSettings, updateTilePosition, removeTile, zoom } = useWorkspaceStore();
   const pomodoro = useProductivityStore((state) => state.pomodoro);
   const isFocusLocked = pomodoro.isActive && pomodoro.type === 'focus';
   const wrapperRef = useRef<HTMLDivElement>(null);
+  const changeVideoInputRef = useRef<HTMLInputElement>(null);
+  const changeVideoPopoverRef = useRef<HTMLDivElement>(null);
   const [isDragging, setIsDragging] = useState(false);
   const [isResizing, setIsResizing] = useState(false);
+  const [changeVideoOpen, setChangeVideoOpen] = useState(false);
+  const [changeVideoInput, setChangeVideoInput] = useState('');
+  const [changeVideoError, setChangeVideoError] = useState('');
+
+  useEffect(() => {
+    if (!changeVideoOpen) return;
+    setChangeVideoInput(tile.contentUrl || '');
+    setChangeVideoError('');
+    window.setTimeout(() => changeVideoInputRef.current?.focus(), 0);
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setChangeVideoOpen(false);
+    };
+    const onPointerDown = (e: MouseEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (
+        changeVideoPopoverRef.current?.contains(target) ||
+        target?.closest('.change-video-trigger')
+      ) {
+        return;
+      }
+      setChangeVideoOpen(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    document.addEventListener('mousedown', onPointerDown);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      document.removeEventListener('mousedown', onPointerDown);
+    };
+  }, [changeVideoOpen, tile.contentUrl]);
+
+  const handleApplyNewVideo = (e: React.FormEvent) => {
+    e.preventDefault();
+    const raw = changeVideoInput.trim();
+    const nextId = getYoutubeId(raw);
+    if (!nextId) {
+      setChangeVideoError('Enter a valid YouTube link or 11-character video ID.');
+      return;
+    }
+
+    // Flush outgoing video's exact playback timestamp before switching
+    window.dispatchEvent(new Event('genztv:flush-save'));
+
+    const state = useWorkspaceStore.getState();
+    const ws = state.workspaces.find((w) => w.id === state.activeWorkspaceId);
+    const liveTile = ws?.tiles.find((t) => t.id === tile.id);
+    const positions = liveTile?.settings?.videoPositions || {};
+    const oldId = getYoutubeId(liveTile?.contentUrl || tile.contentUrl || '');
+    const savedTimeForNew = typeof positions[nextId] === 'number' ? positions[nextId] : 0;
+
+    // Persist new URL and restore that video's own saved position (0 for brand-new videos)
+    updateTile(tile.id, {
+      contentUrl: `https://www.youtube.com/watch?v=${nextId}`,
+      ...(oldId !== nextId ? { title: 'YouTube Video' } : {}),
+    });
+    updateTileSettings(tile.id, {
+      currentTime: oldId === nextId ? (liveTile?.settings?.currentTime ?? savedTimeForNew) : savedTimeForNew,
+      videoPositions: positions,
+    });
+
+    setChangeVideoError('');
+    setChangeVideoOpen(false);
+  };
 
   // Position/size styles
   const style: React.CSSProperties = {
@@ -186,7 +252,29 @@ export const TileWrapper: React.FC<TileWrapperProps> = ({
           <span className="truncate">{tile.title}</span>
         </div>
         
-        <div className="flex items-center gap-1.5 ml-2 flex-shrink-0">
+        <div className="flex items-center gap-1 ml-2 flex-shrink-0">
+          {tile.type === 'video' && (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                if (!isFocusLocked) setChangeVideoOpen((prev) => !prev);
+              }}
+              disabled={isFocusLocked}
+              aria-label={isFocusLocked ? 'Change video locked during focus session' : `Change video for ${tile.title}`}
+              title={isFocusLocked ? 'Locked during focus session' : 'Change YouTube video'}
+              className={`change-video-trigger tile-action-btn px-2 py-1 rounded text-[11px] font-medium flex items-center gap-1 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-aether-primary ${
+                isFocusLocked
+                  ? 'text-aether-muted/40 cursor-not-allowed'
+                  : changeVideoOpen
+                    ? 'bg-aether-primary/20 text-aether-primary'
+                    : 'hover:bg-white/10 text-aether-muted hover:text-aether-text'
+              }`}
+            >
+              <Repeat2 className="w-3.5 h-3.5" aria-hidden="true" />
+              <span className="hidden sm:inline">Change video</span>
+            </button>
+          )}
           <button
             type="button"
             onClick={(e) => {
@@ -206,6 +294,47 @@ export const TileWrapper: React.FC<TileWrapperProps> = ({
           </button>
         </div>
       </div>
+
+      {/* Inline Change Video Popover (YouTube tiles only) */}
+      {tile.type === 'video' && changeVideoOpen && !isFocusLocked && (
+        <div
+          ref={changeVideoPopoverRef}
+          onClick={(e) => e.stopPropagation()}
+          role="dialog"
+          aria-label="Change YouTube video"
+          className="px-3 py-2.5 bg-aether-surface/98 border-b border-aether-border/40 z-50"
+        >
+          <form onSubmit={handleApplyNewVideo} className="flex flex-col gap-1.5">
+            <div className="flex items-center gap-2">
+              <input
+                ref={changeVideoInputRef}
+                type="text"
+                value={changeVideoInput}
+                onChange={(e) => {
+                  setChangeVideoInput(e.target.value);
+                  if (changeVideoError) setChangeVideoError('');
+                }}
+                placeholder="Paste YouTube URL or video ID..."
+                className="flex-1 min-w-0 px-2.5 py-1.5 rounded-md bg-black/40 border border-aether-border/50 text-xs text-aether-text placeholder-aether-muted/70 focus:outline-none focus:border-aether-primary"
+              />
+              <button
+                type="submit"
+                className="px-3 py-1.5 rounded-md bg-aether-primary hover:bg-aether-primary-hover text-white text-xs font-semibold flex items-center gap-1 flex-shrink-0 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-aether-primary"
+              >
+                <Check className="w-3.5 h-3.5" aria-hidden="true" /> Load
+              </button>
+            </div>
+            {changeVideoError && (
+              <p role="alert" className="text-[11px] text-red-400">
+                {changeVideoError}
+              </p>
+            )}
+            <p className="text-[10px] text-aether-muted">
+              Saved locally for your profile — keeps your video &amp; exact playback position after refresh or logout.
+            </p>
+          </form>
+        </div>
+      )}
 
       {/* Content Container (disable iframe pointer capture while dragging/resizing) */}
       <div className={`flex-1 min-h-0 relative bg-black/40 ${isDragging || isResizing ? 'pointer-events-none' : ''}`}>

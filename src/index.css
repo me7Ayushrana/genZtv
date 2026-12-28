@@ -86,8 +86,10 @@ h1, h2, h3, h4, h5, h6 {
   color: var(--aether-heading);
 }
 
-a {
-  color: var(--aether-link);
+@layer base {
+  a {
+    color: var(--aether-link);
+  }
 }
 
 /* Glassmorphism Preset Helper */
@@ -279,4 +281,138 @@ aside h1, aside h2, aside h3, aside h4, aside h5, aside h6,
   background: rgba(229, 9, 20, 0.22);
   outline: 2px solid rgba(229, 9, 20, 0.5);
   outline-offset: 1px;
+}
+
+/* ── Landing Page Living 3D Scene Overlays ── */
+@keyframes scene-lamp-flicker {
+  0%, 100% { opacity: 0.78; transform: translate(-50%, -50%) scale(1); }
+  22% { opacity: 0.94; transform: translate(-50%, -50%) scale(1.04); }
+  47% { opacity: 0.68; transform: translate(-50%, -50%) scale(0.97); }
+  68% { opacity: 0.9; transform: translate(-50%, -50%) scale(1.02); }
+  85% { opacity: 0.74; transform: translate(-50%, -50%) scale(0.99); }
+}
+
+@keyframes scene-screen-pulse {
+  0%, 100% { opacity: 0.55; }
+  50% { opacity: 0.92; }
+}
+
+@keyframes scene-steam-rise {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, 6px) scaleX(0.8);
+  }
+  25% {
+    opacity: 0.42;
+  }
+  70% {
+    opacity: 0.18;
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-35%, -52px) scaleX(1.55);
+  }
+}
+
+@keyframes scene-dust-float {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 10px, 0);
+  }
+  25% {
+    opacity: 0.55;
+  }
+  75% {
+    opacity: 0.35;
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(12px, -38px, 0);
+  }
+}
+
+.scene-lamp-glow {
+  animation: scene-lamp-flicker 5.5s ease-in-out infinite;
+}
+
+.scene-screen-glow {
+  animation: scene-screen-pulse 4.8s ease-in-out infinite;
+}
+
+.scene-steam {
+  position: absolute;
+  bottom: 0;
+  left: 50%;
+  width: 14px;
+  height: 28px;
+  border-radius: 9999px;
+  background: radial-gradient(circle, rgba(255, 245, 235, 0.55) 0%, transparent 72%);
+  filter: blur(6px);
+  animation: scene-steam-rise 4.6s ease-out infinite;
+}
+
+.scene-steam-2 {
+  left: 38%;
+  width: 11px;
+  animation-delay: 1.5s;
+  animation-duration: 5.2s;
+}
+
+.scene-steam-3 {
+  left: 62%;
+  width: 12px;
+  animation-delay: 3.1s;
+  animation-duration: 4.9s;
+}
+
+.scene-dust {
+  box-shadow: 0 0 6px rgba(255, 224, 178, 0.55);
+  animation-name: scene-dust-float;
+  animation-timing-function: ease-in-out;
+  animation-iteration-count: infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .scene-lamp-glow,
+  .scene-screen-glow,
+  .scene-steam,
+  .scene-dust {
+    animation: none !important;
+  }
+  .scene-steam,
+  .scene-dust {
+    opacity: 0.12 !important;
+  }
+  .scene-card,
+  .scene-card img {
+    transition: none !important;
+    transform: none !important;
+  }
+  .atmosphere-pill-glow,
+  .atmosphere-hint-float {
+    animation: none !important;
+  }
+}
+
+/* Subtle breathing halo on the floating Atmosphere customization pill */
+@keyframes atmosphere-halo {
+  0%, 100% {
+    box-shadow: 0 8px 26px rgba(0, 0, 0, 0.45), 0 0 0 0 rgba(229, 9, 20, 0.22);
+  }
+  50% {
+    box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5), 0 0 18px 2px rgba(229, 9, 20, 0.34), 0 0 28px 0 rgba(139, 92, 246, 0.18);
+  }
+}
+
+@keyframes atmosphere-hint-bob {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-4px); }
+}
+
+.atmosphere-pill-glow {
+  animation: atmosphere-halo 3.6s ease-in-out infinite;
+}
+
+.atmosphere-hint-float {
+  animation: atmosphere-hint-bob 3.8s ease-in-out infinite;
 }

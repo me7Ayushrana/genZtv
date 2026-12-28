@@ -14,6 +14,7 @@ import {
   Upload,
   Sun,
   Trash2,
+  Sparkles,
 } from 'lucide-react';
 import { saveFileBlob, deleteFileBlob } from '../../utils/db';
 import { resolveImageUrl, getYoutubeId } from '../../utils/urlHelper';
@@ -57,6 +58,28 @@ export const AtmosphereController: React.FC<AtmosphereControllerProps> = ({
 
   const [dragActiveImage, setDragActiveImage] = useState(false);
   const [dragActiveVideo, setDragActiveVideo] = useState(false);
+  const [showHint, setShowHint] = useState<boolean>(() => {
+    try {
+      return window.localStorage.getItem('genztv-atmosphere-hint-seen') !== '1';
+    } catch {
+      return false;
+    }
+  });
+
+  const dismissHint = () => {
+    setShowHint(false);
+    try {
+      window.localStorage.setItem('genztv-atmosphere-hint-seen', '1');
+    } catch {
+      // ignore storage errors
+    }
+  };
+
+  useEffect(() => {
+    if (isOpen && showHint) {
+      dismissHint();
+    }
+  }, [isOpen, showHint]);
 
   const imageFileRef = useRef<HTMLInputElement>(null);
   const videoFileRef = useRef<HTMLInputElement>(null);
@@ -286,8 +309,64 @@ export const AtmosphereController: React.FC<AtmosphereControllerProps> = ({
     <>
       {/* Floating Compact Bottom-Right Pill (hidden in OS fullscreen to avoid overlap) */}
       {!hideFab && (
-        <div className="fixed bottom-6 right-6 z-40 font-sans">
-          <div className="flex items-center gap-1.5 glass-panel border border-aether-border/60 rounded-full p-1 shadow-lg transition-colors select-none">
+        <div className="fixed bottom-6 right-6 z-40 font-sans flex flex-col items-end gap-2.5">
+          {/* Subtle one-time callout explaining what Atmosphere lets users customize */}
+          {showHint && !isOpen && (
+            <div
+              role="status"
+              aria-live="polite"
+              className="atmosphere-hint-float relative w-64 glass-panel bg-aether-surface/95 border border-aether-primary/35 rounded-xl p-3.5 shadow-2xl text-left"
+            >
+              <button
+                type="button"
+                onClick={dismissHint}
+                aria-label="Dismiss tip"
+                className="absolute top-2 right-2 p-1 rounded text-aether-muted hover:text-aether-text hover:bg-aether-text/[0.08] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-aether-primary"
+              >
+                <X className="w-3 h-3" aria-hidden="true" />
+              </button>
+              <div className="flex items-center gap-1.5 text-[11px] font-semibold text-aether-text pr-5">
+                <Sparkles className="w-3.5 h-3.5 text-aether-primary flex-shrink-0" aria-hidden="true" />
+                <span>Customize your scene</span>
+              </div>
+              <p className="text-[11px] text-aether-muted leading-relaxed mt-1">
+                Change the background video, wallpaper, brightness, or add ambient music anytime.
+              </p>
+              <div className="flex items-center gap-2 mt-2.5">
+                <button
+                  type="button"
+                  data-atmosphere-trigger="true"
+                  onClick={() => {
+                    dismissHint();
+                    onToggleFromFab();
+                  }}
+                  className="px-2.5 py-1 rounded-md bg-aether-primary hover:bg-aether-primary-hover text-white text-[11px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-aether-primary"
+                >
+                  Customize
+                </button>
+                <button
+                  type="button"
+                  onClick={dismissHint}
+                  className="px-2 py-1 rounded-md text-[11px] text-aether-muted hover:text-aether-text transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-aether-primary"
+                >
+                  Got it
+                </button>
+              </div>
+              {/* Downward pointer arrow toward the Atmosphere pill */}
+              <span
+                aria-hidden="true"
+                className="absolute -bottom-1.5 right-10 w-3 h-3 rotate-45 bg-aether-surface border-r border-b border-aether-primary/35"
+              />
+            </div>
+          )}
+
+          <div
+            className={`flex items-center gap-1.5 glass-panel rounded-full p-1 shadow-lg transition-all select-none border ${
+              isOpen && anchor === 'fab'
+                ? 'border-aether-primary/60'
+                : 'atmosphere-pill-glow border-aether-primary/35 hover:border-aether-primary/70'
+            }`}
+          >
             {bgSettings.musicId && (
               <button
                 type="button"
@@ -324,19 +403,28 @@ export const AtmosphereController: React.FC<AtmosphereControllerProps> = ({
             <button
               type="button"
               data-atmosphere-trigger="true"
-              onClick={onToggleFromFab}
-              className={`px-3 py-1.5 text-[11px] font-medium tracking-wide rounded-full flex items-center gap-1.5 transition-colors ${
+              onClick={() => {
+                if (showHint) dismissHint();
+                onToggleFromFab();
+              }}
+              className={`px-3.5 py-1.5 text-[11px] font-medium tracking-wide rounded-full flex items-center gap-2 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-aether-primary ${
                 isOpen && anchor === 'fab'
                   ? 'bg-aether-text text-aether-bg'
-                  : 'text-aether-muted hover:text-aether-text hover:bg-aether-text/[0.06]'
+                  : 'text-aether-text hover:bg-aether-text/[0.08]'
               }`}
+              title="Customize background video, image, brightness, and ambient audio"
             >
               {isOpen && anchor === 'fab' ? (
-                <X className="w-3.5 h-3.5" />
+                <X className="w-3.5 h-3.5" aria-hidden="true" />
               ) : (
-                <SlidersHorizontal className="w-3.5 h-3.5" />
+                <SlidersHorizontal className="w-3.5 h-3.5 text-aether-primary" aria-hidden="true" />
               )}
               <span>Atmosphere</span>
+              {!(isOpen && anchor === 'fab') && (
+                <span className="hidden sm:inline text-[10px] text-aether-muted border-l border-aether-border/60 pl-2">
+                  Customize
+                </span>
+              )}
             </button>
           </div>
         </div>

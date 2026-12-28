@@ -18,6 +18,8 @@ export interface WorkspaceTemplate {
   tiles: TemplateTileSpec[];
 }
 
+const DEFAULT_VIDEO_URL = 'https://www.youtube.com/watch?v=6bPN0JyGfA4';
+
 export const WORKSPACE_TEMPLATES: WorkspaceTemplate[] = [
   {
     id: 'lecture-notes',
@@ -29,7 +31,7 @@ export const WORKSPACE_TEMPLATES: WorkspaceTemplate[] = [
       {
         type: 'video',
         title: 'Lecture Video',
-        contentUrl: '',
+        contentUrl: DEFAULT_VIDEO_URL,
       },
       {
         type: 'note',
@@ -64,7 +66,7 @@ export const WORKSPACE_TEMPLATES: WorkspaceTemplate[] = [
       {
         type: 'video',
         title: 'Walkthrough Video',
-        contentUrl: '',
+        contentUrl: DEFAULT_VIDEO_URL,
       },
     ],
   },
@@ -93,7 +95,7 @@ export const WORKSPACE_TEMPLATES: WorkspaceTemplate[] = [
       {
         type: 'video',
         title: 'Quick Recap Video',
-        contentUrl: '',
+        contentUrl: DEFAULT_VIDEO_URL,
       },
     ],
   },

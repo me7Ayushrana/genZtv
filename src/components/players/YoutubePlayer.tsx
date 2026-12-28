@@ -45,10 +45,11 @@ export const YoutubePlayer: React.FC<YoutubePlayerProps> = ({ tile }) => {
   
   const playerRef = useRef<any>(null);
   const shadowHostRef = useRef<HTMLDivElement>(null);
-  const shadowRootRef = useRef<ShadowRoot | null>(null);
   const privacyShieldRef = useRef<HTMLDivElement>(null);
   const titleBlockerRef = useRef<HTMLDivElement>(null);
   const playerContainerRef = useRef<HTMLDivElement>(null);
+  const [embedError, setEmbedError] = useState<string | null>(null);
+  const [needsUnmute, setNeedsUnmute] = useState<boolean>(false);
   
   const progressIntervalRef = useRef<number | null>(null);
   const trackingIntervalRef = useRef<number | null>(null);
@@ -84,6 +85,12 @@ export const YoutubePlayer: React.FC<YoutubePlayerProps> = ({ tile }) => {
   const [isValidVideo, setIsValidVideo] = useState(!!getYoutubeId(tile.contentUrl));
 
   const videoId = getYoutubeId(tile.contentUrl);
+
+  // Sync local input/valid flags when tile.contentUrl is updated externally (e.g. Change Video button)
+  useEffect(() => {
+    setVideoUrlInput(tile.contentUrl || '');
+    setIsValidVideo(!!getYoutubeId(tile.contentUrl));
+  }, [tile.contentUrl]);
 
   // Sync state variables to their respective refs
   useEffect(() => { isPlayingRef.current = isPlaying; }, [isPlaying]);
@@ -163,156 +170,219 @@ export const YoutubePlayer: React.FC<YoutubePlayerProps> = ({ tile }) => {
     }, 3200);
   };
 
-  // Initialize YT Player inside Closed Shadow DOM
+  // Initialize YT Player inside a clean light-DOM cropped container (guarantees
+  // reliable IFrame API events in Chrome/Brave/Safari, muted autoplay, and error fallback)
   useEffect(() => {
-    if (!videoId || !shadowHostRef.current) return;
+    const host = shadowHostRef.current;
+    if (!videoId || !host) return;
 
     let destroyed = false;
+    let player: any = null;
+    let retryTimer: number | null = null;
+    let retryCount = 0;
     hasRestoredPosRef.current = false;
+    setEmbedError(null);
+    setNeedsUnmute(false);
 
-    // Setup Shadow DOM
-    if (!shadowRootRef.current) {
-      shadowRootRef.current = shadowHostRef.current.attachShadow({ mode: 'closed' });
+    // Keep privacy shield visible while loading/switching until PLAYING fires
+    if (privacyShieldRef.current) {
+      privacyShieldRef.current.style.opacity = '1';
+      privacyShieldRef.current.style.pointerEvents = 'none';
     }
 
-    const shadowRoot = shadowRootRef.current;
-    shadowRoot.innerHTML = ''; // Clean previous DOM trees
+    host.innerHTML = '';
+    const params = new URLSearchParams({
+      autoplay: '1',
+      mute: '1',
+      controls: '0',
+      rel: '0',
+      modestbranding: '1',
+      iv_load_policy: '3',
+      disablekb: '1',
+      playsinline: '1',
+      enablejsapi: '1',
+      origin: window.location.origin,
+    });
 
-    // Insert Shadow-root CSS rules for visual masking & point block
-    const styleTag = document.createElement('style');
-    styleTag.textContent = `
-      :host {
-        display: block;
-        width: 100%;
-        height: 100%;
-        position: relative;
-        overflow: hidden;
-        background: #000;
-      }
-      .crop-wrapper {
-        position: relative;
-        width: 100%;
-        height: 100%;
-        overflow: hidden;
-      }
-      .yt-iframe-target {
-        position: absolute;
-        top: -60px;
-        left: 0;
-        width: 100%;
-        height: calc(100% + 120px);
-        pointer-events: none; /* Block click/hovers */
-        border: none;
-      }
-    `;
-    shadowRoot.appendChild(styleTag);
+    const iframe = document.createElement('iframe');
+    iframe.src = `https://www.youtube-nocookie.com/embed/${videoId}?${params.toString()}`;
+    iframe.title = tile.title || 'YouTube Video';
+    iframe.setAttribute(
+      'allow',
+      'autoplay; encrypted-media; accelerometer; gyroscope; picture-in-picture; fullscreen'
+    );
+    iframe.setAttribute('referrerpolicy', 'strict-origin-when-cross-origin');
+    iframe.setAttribute('frameborder', '0');
+    iframe.style.position = 'absolute';
+    iframe.style.top = '-60px';
+    iframe.style.left = '0';
+    iframe.style.width = '100%';
+    iframe.style.height = 'calc(100% + 120px)';
+    iframe.style.pointerEvents = 'none';
+    iframe.style.border = 'none';
+    host.appendChild(iframe);
 
-    // Create mount wrapper and target element
-    const wrapper = document.createElement('div');
-    wrapper.className = 'crop-wrapper';
-    const playerTarget = document.createElement('div');
-    playerTarget.className = 'yt-iframe-target';
-    
-    wrapper.appendChild(playerTarget);
-    shadowRoot.appendChild(wrapper);
+    const scheduleAutoplayRetry = (target: any) => {
+      if (destroyed || retryCount >= 6) return;
+      if (retryTimer) window.clearTimeout(retryTimer);
+      retryTimer = window.setTimeout(() => {
+        if (destroyed) return;
+        retryCount += 1;
+        try {
+          const st = typeof target.getPlayerState === 'function' ? target.getPlayerState() : -1;
+          if (st === 1) {
+            if (privacyShieldRef.current) {
+              privacyShieldRef.current.style.opacity = '0';
+              privacyShieldRef.current.style.pointerEvents = 'none';
+            }
+            setIsPlaying(true);
+            return;
+          }
+          if (st !== 3 && typeof target.mute === 'function' && typeof target.playVideo === 'function') {
+            target.mute();
+            target.playVideo();
+          }
+          scheduleAutoplayRetry(target);
+        } catch {
+          scheduleAutoplayRetry(target);
+        }
+      }, 650);
+    };
 
-    // Initialize API Player
+    // Initialize API Player attached directly to our explicit iframe
     loadYoutubeIframeAPI().then(() => {
-      if (destroyed) return;
-      
+      if (destroyed || !iframe.isConnected) return;
+
       try {
-        playerRef.current = new (window as any).YT.Player(playerTarget, {
-          videoId: videoId,
-          playerVars: {
-            autoplay: 1,
-            controls: 0,
-            showinfo: 0,
-            rel: 0,
-            disablekb: 1,
-            enablejsapi: 1,
-            iv_load_policy: 3,
-            playsinline: 1,
-            origin: window.location.origin
-          },
+        player = new (window as any).YT.Player(iframe, {
           events: {
             onReady: (event: any) => {
               if (destroyed) return;
-              const player = event.target;
-              
-              // Set volume and explicitly unmute (YouTube has separate mute state from volume)
-              if (isMutedRef.current) {
-                player.mute();
-              } else {
-                player.unMute();
-                player.setVolume(volumeRef.current);
-              }
-              player.setPlaybackRate(speedRef.current);
-              setDuration(player.getDuration());
+              const p = event.target;
+              try {
+                p.setPlaybackRate(speedRef.current);
+                const d = typeof p.getDuration === 'function' ? p.getDuration() : 0;
+                if (d > 0) setDuration(d);
 
-              // Restore last saved playback position for auto-resume
-              const savedPos = tile.settings.currentTime ?? 0;
-              if (savedPos > 1 && typeof player.seekTo === 'function') {
-                player.seekTo(savedPos, true);
-                setCurrentTime(savedPos);
-              }
-              hasRestoredPosRef.current = true;
+                // Restore last saved playback position for auto-resume (per-video cache)
+                const savedPos = getSavedPositionForVideo(videoId);
+                if (savedPos > 1 && typeof p.seekTo === 'function') {
+                  p.seekTo(savedPos, true);
+                  setCurrentTime(savedPos);
+                }
+                hasRestoredPosRef.current = true;
 
-              // Auto-play the video
-              player.playVideo();
-              
-              const videoData = player.getVideoData();
-              if (videoData && videoData.title) {
-                updateTile(tile.id, { title: videoData.title });
-                addHistoryLog(videoData.title, tile.contentUrl, player.getDuration());
+                // Always start muted so browsers allow instant autoplay reliably
+                p.mute();
+                p.playVideo();
+                if (!isMutedRef.current && volumeRef.current > 0) {
+                  setNeedsUnmute(true);
+                }
+                scheduleAutoplayRetry(p);
+
+                const videoData = typeof p.getVideoData === 'function' ? p.getVideoData() : null;
+                if (videoData && videoData.title) {
+                  updateTile(tile.id, { title: videoData.title });
+                  addHistoryLog(videoData.title, tile.contentUrl, d);
+                }
+              } catch {
+                // ignore transient player init errors
               }
             },
             onStateChange: (event: any) => {
               if (destroyed) return;
               const state = event.data;
-              
-              // Direct DOM reference toggles for synchronous Privacy Shield
-              if (privacyShieldRef.current) {
-                // YT.PlayerState.PLAYING = 1
-                if (state === 1) {
+
+              if (state === 1) {
+                retryCount = 0;
+                if (retryTimer) {
+                  window.clearTimeout(retryTimer);
+                  retryTimer = null;
+                }
+                const d = typeof event.target?.getDuration === 'function' ? event.target.getDuration() : 0;
+                if (d > 0) setDuration(d);
+                if (privacyShieldRef.current) {
                   privacyShieldRef.current.style.opacity = '0';
                   privacyShieldRef.current.style.pointerEvents = 'none';
-                  setIsPlaying(true);
-                } else {
-                  // Buffer/Pause/Ended states — persist exact playback position immediately
-                  if (hasRestoredPosRef.current && typeof event.target?.getCurrentTime === 'function') {
-                    const t = event.target.getCurrentTime();
-                    if (typeof t === 'number' && !isNaN(t) && t >= 0) {
-                      updateTileSettings(tile.id, { currentTime: Math.floor(t) });
-                    }
-                  }
+                }
+                setIsPlaying(true);
+              } else {
+                if (hasRestoredPosRef.current && typeof event.target?.getCurrentTime === 'function') {
+                  const t = event.target.getCurrentTime();
+                  persistVideoPosition(t);
+                }
+                if (privacyShieldRef.current && (state === 0 || state === 2)) {
                   privacyShieldRef.current.style.opacity = '1';
                   privacyShieldRef.current.style.pointerEvents = 'auto';
-                  setIsPlaying(false);
                 }
+                setIsPlaying(false);
               }
 
               if (state === 0 && isLoopingRef.current) {
-                playerRef.current.playVideo();
+                event.target.playVideo();
               }
-            }
-          }
+            },
+            onError: (event: any) => {
+              if (destroyed) return;
+              const code = event?.data;
+              if (code === 101 || code === 150) {
+                setEmbedError('The video owner has disabled playback inside embedded players.');
+              } else if (code === 100) {
+                setEmbedError('This YouTube video was removed or is private.');
+              } else {
+                setEmbedError('Could not play this YouTube video here.');
+              }
+              setIsPlaying(false);
+            },
+          },
         });
+        playerRef.current = player;
       } catch (err) {
-        console.error("Error creating YouTube player instance:", err);
+        console.error('Error creating YouTube player instance:', err);
       }
     });
 
     return () => {
       destroyed = true;
-      if (playerRef.current && typeof playerRef.current.destroy === 'function') {
-        try {
-          playerRef.current.destroy();
-        } catch (e) {}
+      if (retryTimer) window.clearTimeout(retryTimer);
+      try {
+        if (player && typeof player.destroy === 'function') player.destroy();
+      } catch {
+        // ignore teardown errors
       }
-      playerRef.current = null;
+      if (playerRef.current === player) playerRef.current = null;
+      host.innerHTML = '';
     };
   }, [videoId]);
 
+  // Persist position per videoId (so switching videos or logging out keeps exact timestamps)
+  const persistVideoPosition = (seconds: number) => {
+    if (!videoId || typeof seconds !== 'number' || isNaN(seconds) || seconds < 0) return;
+    const floored = Math.floor(seconds);
+    const state = useWorkspaceStore.getState();
+    const ws = state.workspaces.find((w) => w.id === state.activeWorkspaceId);
+    const liveTile = ws?.tiles.find((t) => t.id === tile.id);
+    const prevPositions = liveTile?.settings?.videoPositions || {};
+    updateTileSettings(tile.id, {
+      currentTime: floored,
+      videoPositions: { ...prevPositions, [videoId]: floored },
+    });
+  };
+
+  // Reset restore guard whenever the loaded YouTube video changes
+  useEffect(() => {
+    hasRestoredPosRef.current = false;
+  }, [videoId]);
+
+  // Restore last saved playback position for auto-resume (prefers per-video map)
+  const getSavedPositionForVideo = (id: string): number => {
+    const state = useWorkspaceStore.getState();
+    const ws = state.workspaces.find((w) => w.id === state.activeWorkspaceId);
+    const liveTile = ws?.tiles.find((t) => t.id === tile.id);
+    const mapped = liveTile?.settings?.videoPositions?.[id];
+    if (typeof mapped === 'number' && !isNaN(mapped) && mapped >= 0) return mapped;
+    return liveTile?.settings?.currentTime ?? 0;
+  };
   // Persist playback position regularly, on pagehide, on flush event, and on unmount
   useEffect(() => {
     const savePlaybackPosition = () => {
@@ -320,9 +390,7 @@ export const YoutubePlayer: React.FC<YoutubePlayerProps> = ({ tile }) => {
       if (playerRef.current && typeof playerRef.current.getCurrentTime === 'function') {
         try {
           const t = playerRef.current.getCurrentTime();
-          if (typeof t === 'number' && !isNaN(t) && t >= 0) {
-            updateTileSettings(tile.id, { currentTime: Math.floor(t) });
-          }
+          persistVideoPosition(t);
         } catch {
           // player might already be destroyed
         }
@@ -331,7 +399,7 @@ export const YoutubePlayer: React.FC<YoutubePlayerProps> = ({ tile }) => {
 
     const interval = window.setInterval(() => {
       if (isPlayingRef.current) savePlaybackPosition();
-    }, 5000);
+    }, 3000);
 
     window.addEventListener('pagehide', savePlaybackPosition);
     window.addEventListener('genztv:flush-save', savePlaybackPosition);
@@ -342,7 +410,7 @@ export const YoutubePlayer: React.FC<YoutubePlayerProps> = ({ tile }) => {
       window.removeEventListener('genztv:flush-save', savePlaybackPosition);
       savePlaybackPosition();
     };
-  }, [tile.id, updateTileSettings]);
+  }, [tile.id, videoId, updateTileSettings]);
 
   // Register live video controller for timestamped notes & Ctrl+K jumping
   useEffect(() => {
@@ -503,8 +571,27 @@ export const YoutubePlayer: React.FC<YoutubePlayerProps> = ({ tile }) => {
   const togglePlay = () => {
     if (!playerRef.current) return;
     if (isPlayingRef.current) {
+      if (needsUnmute && !isMutedRef.current) {
+        try {
+          playerRef.current.unMute();
+          playerRef.current.setVolume(volumeRef.current);
+          setNeedsUnmute(false);
+        } catch {
+          // ignore
+        }
+        return;
+      }
       playerRef.current.pauseVideo();
     } else {
+      try {
+        if (!isMutedRef.current) {
+          playerRef.current.unMute();
+          playerRef.current.setVolume(volumeRef.current);
+          setNeedsUnmute(false);
+        }
+      } catch {
+        // ignore
+      }
       playerRef.current.playVideo();
       triggerTitleBlocker();
     }
@@ -524,10 +611,13 @@ export const YoutubePlayer: React.FC<YoutubePlayerProps> = ({ tile }) => {
     updateTileSettings(tile.id, { volume: v });
     if (playerRef.current) {
       playerRef.current.setVolume(v);
+      if (v > 0) {
+        setNeedsUnmute(false);
+        playerRef.current.unMute();
+      }
       if (isMuted && v > 0) {
         setIsMuted(false);
         updateTileSettings(tile.id, { muted: false });
-        playerRef.current.unMute();
       }
     }
   };
@@ -538,8 +628,10 @@ export const YoutubePlayer: React.FC<YoutubePlayerProps> = ({ tile }) => {
     setIsMuted(nextMute);
     updateTileSettings(tile.id, { muted: nextMute });
     if (nextMute) {
+      setNeedsUnmute(false);
       playerRef.current.mute();
     } else {
+      setNeedsUnmute(false);
       playerRef.current.unMute();
       playerRef.current.setVolume(volume);
     }
@@ -633,11 +725,54 @@ export const YoutubePlayer: React.FC<YoutubePlayerProps> = ({ tile }) => {
       }}
       style={{ cursor: showControls ? 'default' : 'none' }}
     >
-      {/* 1. Closed Shadow DOM Boundary Host Element */}
+      {/* 1. Light-DOM Cropped Iframe Container (reliable IFrame API events & autoplay) */}
       <div 
         ref={shadowHostRef} 
-        className={`flex-1 min-h-0 relative ${isAudioOnly ? 'hidden' : 'block'}`}
+        className={`flex-1 min-h-0 relative overflow-hidden bg-black ${isAudioOnly ? 'hidden' : 'block'}`}
       />
+
+      {/* Embed error fallback (e.g. error 150/101 when owner disables embedding) */}
+      {embedError && (
+        <div className="absolute inset-0 z-30 bg-[#0d0d12] flex flex-col items-center justify-center p-6 text-center gap-3">
+          <Film className="w-8 h-8 text-aether-primary stroke-1" aria-hidden="true" />
+          <p className="text-xs text-white/90 max-w-xs leading-relaxed">{embedError}</p>
+          <p className="text-[11px] text-zinc-400 max-w-xs">
+            Use <strong className="text-zinc-200">Change video</strong> in the tile header to pick another YouTube video, or watch it directly on YouTube.
+          </p>
+          <a
+            href={`https://www.youtube.com/watch?v=${videoId}`}
+            target="_blank"
+            rel="noopener noreferrer"
+            style={{ color: '#ffffff' }}
+            className="px-4 py-2 rounded-lg bg-aether-primary hover:bg-aether-primary-hover text-white text-xs font-semibold transition-colors"
+          >
+            Open on YouTube
+          </a>
+        </div>
+      )}
+
+      {/* Subtle one-click unmute chip when autoplay started muted */}
+      {isPlaying && needsUnmute && !embedError && !isAudioOnly && (
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation();
+            if (playerRef.current) {
+              try {
+                playerRef.current.unMute();
+                playerRef.current.setVolume(volumeRef.current || 50);
+              } catch {
+                // ignore
+              }
+            }
+            setNeedsUnmute(false);
+          }}
+          className="absolute top-3 right-3 z-30 px-2.5 py-1.5 rounded-full bg-black/75 hover:bg-black/90 border border-white/20 text-[11px] font-medium text-white flex items-center gap-1.5 backdrop-blur-md shadow-lg transition-colors"
+        >
+          <VolumeX className="w-3.5 h-3.5 text-aether-primary" aria-hidden="true" />
+          Click for sound
+        </button>
+      )}
 
       {/* 2. Synchronous DOM Privacy Shield Blocker */}
       <div 

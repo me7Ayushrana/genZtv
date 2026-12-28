@@ -10,6 +10,9 @@ import { Sidebar } from './components/Sidebar';
 import { ProfileGate } from './components/panels/ProfileGate';
 import { SafariNoticeBanner } from './components/SafariNoticeBanner';
 import { OfflineStatusBadge } from './components/OfflineStatusBadge';
+import { SceneShowcase } from './components/landing/SceneShowcase';
+import { NotesRevisionShowcase } from './components/landing/NotesRevisionShowcase';
+import { LaunchIntro } from './components/LaunchIntro';
 import { BackgroundAtmosphere } from './components/canvas/BackgroundAtmosphere';
 import { Minimize2, Maximize2, Layers, ArrowRight, Play, Lock, AlertTriangle, LogOut, CheckCircle2, CircleDot, XCircle, Puzzle, X, MonitorPlay, Image, FileText, Music, Palette, Timer, Globe, HardDrive, Loader2 } from 'lucide-react';
 
@@ -125,6 +128,22 @@ function App() {
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
   const [flashcardsOpen, setFlashcardsOpen] = useState(false);
   const [restoreNonce, setRestoreNonce] = useState(0);
+  const [showLaunchIntro, setShowLaunchIntro] = useState<boolean>(() => {
+    try {
+      return window.sessionStorage.getItem('genztv-launch-intro-shown') !== '1';
+    } catch {
+      return true;
+    }
+  });
+
+  const handleLaunchIntroComplete = useCallback(() => {
+    try {
+      window.sessionStorage.setItem('genztv-launch-intro-shown', '1');
+    } catch {
+      // ignore storage errors
+    }
+    setShowLaunchIntro(false);
+  }, []);
   const [atmosphereOpen, setAtmosphereOpen] = useState(false);
   const [atmosphereAnchor, setAtmosphereAnchor] = useState<'navbar' | 'fab'>('navbar');
   const [isFullscreen, setIsFullscreen] = useState(false);
@@ -380,6 +399,10 @@ function App() {
     setViewMode('dashboard');
   };
 
+  if (showLaunchIntro) {
+    return <LaunchIntro onComplete={handleLaunchIntroComplete} />;
+  }
+
   // Show Local Profile Gate when logged out
   if (!activeProfileId || !activeProfile) {
     return (
@@ -523,6 +546,59 @@ function App() {
             </div>
           </div>
         </main>
+
+        {/* Alternating Illustrated Story Sections (keeping real UI preset mockup in Hero) */}
+        <div className="w-full border-t border-aether-border/10 mt-8 z-10 divide-y divide-aether-border/10">
+          {/* 1. Study Desk Scene — Image Left */}
+          <SceneShowcase
+            id="scene-workspace"
+            eyebrow="Your Study Desk"
+            title="Everything open, calmly arranged"
+            description="Replace tab overload with one cohesive night workspace. Combine lecture videos, local PDFs, docs, and notes side by side over a dimmed ambient scene."
+            bullets={[
+              'Ready-made Lecture + Notes, Coding, and Exam Revision templates',
+              'Ctrl/Cmd+K instant search across workspaces, tiles, notes, and files',
+              'Local-first backups with undo & recently closed tile recovery',
+            ]}
+            imageSrc="/landing/scene-desk.webp"
+            imageAlt="3D dark night study desk with a glowing laptop and wide monitor, warm amber desk lamp, potted green plant, and steaming ceramic coffee mug under subtle crimson and violet rim light"
+            imageSide="left"
+            overlays={{
+              lamp: { top: '26%', left: '27%', size: '34%' },
+              steam: { bottom: '29%', right: '6%' },
+              screenGlow: { top: '42%', left: '67%', width: '44%', height: '46%', color: 'mixed' },
+              dust: true,
+            }}
+            ctaLabel="Launch Workspace"
+            onCtaClick={handleStartFree}
+          />
+
+          {/* 2. Deep Focus Scene — Image Right */}
+          <SceneShowcase
+            id="scene-focus"
+            eyebrow="Deep Focus"
+            title="Put distractions away and lock in"
+            description="Set your session task and start Focus Lock. genZtv tracks time away, blocks distracting sites via the optional browser extension, and builds your daily streak."
+            bullets={[
+              'Fullscreen Focus Lock with deliberate 30-second Emergency Exit',
+              'Daily focus goals, local-date streaks, and 7-day weekly report',
+              'Optional Focus Site Blocker that auto-unblocks when focus ends',
+            ]}
+            imageSrc="/landing/scene-focus.webp"
+            imageAlt="Anonymous student seen from behind at a dark night study desk facing a softly glowing monitor, with a smartphone placed face down on the desk corner under warm lamp light and crimson-violet accents"
+            imageSide="right"
+            overlays={{
+              lamp: { top: '34%', left: '18%', size: '30%' },
+              screenGlow: { top: '42%', left: '68%', width: '40%', height: '48%', color: 'violet' },
+              dust: true,
+            }}
+            ctaLabel="Start a Focus Session"
+            onCtaClick={handleStartFree}
+          />
+
+          {/* 3. Notes & Revision Scene — Left (CSS 3D floating cards — awaiting image quota reset for optional 3D render) */}
+          <NotesRevisionShowcase onStartClick={handleStartFree} />
+        </div>
 
         {/* Feature Highlights Grid Section */}
         <section className="max-w-6xl mx-auto w-full px-6 py-16 border-t border-aether-border/10 mt-12 z-10">

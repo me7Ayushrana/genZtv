@@ -144,6 +144,11 @@ export const useProfileStore = create<ProfileStoreState>()((set, get) => ({
   },
 
   logout: () => {
+    // Flush live video playback timestamps & note drafts BEFORE clearing active profile ID
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new Event('genztv:flush-save'));
+    }
+
     // Pause any running timer first while active profile is still set so it persists cleanly
     useProductivityStore.getState().pausePomodoro();
 
@@ -157,7 +162,8 @@ export const useProfileStore = create<ProfileStoreState>()((set, get) => ({
     resetProductivityInMemory();
     resetThemeInMemory();
     resetFlashcardsInMemory();
-    applyThemeToDOM(SYSTEM_THEMES[0], '');
+    // Apply dark theme (SYSTEM_THEMES[1]) so the dark ProfileGate always has crisp light text
+    applyThemeToDOM(SYSTEM_THEMES[1] || SYSTEM_THEMES[0], '');
 
     set({ activeProfileId: null });
   },

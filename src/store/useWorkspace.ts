@@ -64,6 +64,8 @@ interface WorkspaceState {
   importWorkspaceFromHash: (hash: string) => boolean;
 }
 
+export const DEFAULT_VIDEO_URL = 'https://www.youtube.com/watch?v=6bPN0JyGfA4';
+
 const defaultBgSettings: BackgroundSettings = {
   type: 'video',
   imageUrl: '',
@@ -89,8 +91,8 @@ const DEFAULT_WORKSPACES: Workspace[] = [
       {
         id: 'tile-study-1',
         type: 'video',
-        title: 'Lo-Fi Chill Beats',
-        contentUrl: 'https://www.youtube.com/watch?v=jfKfPfyJRdk',
+        title: 'Default Video',
+        contentUrl: DEFAULT_VIDEO_URL,
         x: 0,
         y: 0,
         w: 50,
@@ -125,7 +127,7 @@ const DEFAULT_WORKSPACES: Workspace[] = [
         id: 'tile-compare-1',
         type: 'video',
         title: 'Video A',
-        contentUrl: 'https://www.youtube.com/watch?v=F3z1y3t8kU8',
+        contentUrl: DEFAULT_VIDEO_URL,
         x: 0,
         y: 0,
         w: 50,
@@ -210,17 +212,37 @@ export const useWorkspaceStore = create<WorkspaceState>()(
       },
 
       createWorkspace: (name, layoutMode = 'preset') => {
-        const id = `workspace-${Date.now()}`;
+        const seed = Date.now();
+        const id = `workspace-${seed}`;
+        const initialTiles: Tile[] = [
+          {
+            id: `tile-${seed}-default-video`,
+            type: 'video',
+            title: 'YouTube Video',
+            contentUrl: DEFAULT_VIDEO_URL,
+            x: 0,
+            y: 0,
+            w: 50,
+            h: 100,
+            settings: {
+              volume: 50,
+              speed: 1,
+              loop: false,
+              borderStyle: 'solid',
+              controlBarPos: 'bottom',
+            },
+          },
+        ];
         const newWS: Workspace = {
           id,
           name,
           layoutMode,
           presetType: '1x2',
           themeId: 'neon-dark',
-          bgSettings: defaultBgSettings,
-          tiles: [],
-          createdAt: Date.now(),
-          updatedAt: Date.now()
+          bgSettings: { ...defaultBgSettings },
+          tiles: layoutMode === 'preset' ? applyPresetPositions(initialTiles, '1x2') : initialTiles,
+          createdAt: seed,
+          updatedAt: seed
         };
         set((state) => ({
           workspaces: [...state.workspaces, newWS],
@@ -358,9 +380,13 @@ export const useWorkspaceStore = create<WorkspaceState>()(
         }
 
         const tileId = `tile-${Date.now()}`;
+        const resolvedContentUrl =
+          type === 'video' && (!contentUrl || !contentUrl.trim())
+            ? DEFAULT_VIDEO_URL
+            : contentUrl;
         let title = `New ${type.charAt(0).toUpperCase() + type.slice(1)}`;
         
-        if (type === 'video' && contentUrl) {
+        if (type === 'video' && resolvedContentUrl) {
           title = 'YouTube Video';
         }
 
@@ -368,7 +394,7 @@ export const useWorkspaceStore = create<WorkspaceState>()(
           id: tileId,
           type,
           title,
-          contentUrl,
+          contentUrl: resolvedContentUrl,
           x: 25,
           y: 25,
           w: 40,
@@ -650,7 +676,7 @@ export const useWorkspaceStore = create<WorkspaceState>()(
     {
       name: 'aetherdeck-workspace-storage',
       storage: createProfileScopedStorage('workspace-storage'),
-      version: 9,
+      version: 11,
       migrate: (persistedState: any, fromVersion: number) => {
         // Migration for v6 and below
         if (fromVersion < 7 && persistedState?.workspaces) {
@@ -703,6 +729,48 @@ export const useWorkspaceStore = create<WorkspaceState>()(
                 videoId: isOldDefault ? '9vntypeV5QU' : existing.videoId,
               }
             };
+          });
+        }
+        // Migration for v9 and below: set default YouTube tile video ONLY when empty or still using old default sample
+        if (fromVersion < 10 && persistedState?.workspaces) {
+          persistedState.workspaces = persistedState.workspaces.map((ws: any) => {
+            if (!Array.isArray(ws.tiles)) return ws;
+            let updatedFirstVideo = false;
+            const nextTiles = ws.tiles.map((t: any) => {
+              if (!updatedFirstVideo && t?.type === 'video') {
+                updatedFirstVideo = true;
+                const url = typeof t.contentUrl === 'string' ? t.contentUrl.trim() : '';
+                const isOldDefault = !url || url.includes('jfKfPfyJRdk');
+                if (isOldDefault) {
+                  return {
+                    ...t,
+                    contentUrl: DEFAULT_VIDEO_URL,
+                  };
+                }
+              }
+              return t;
+            });
+            return { ...ws, tiles: nextTiles };
+          });
+        }
+        // Migration for v10 and below: replace blocked zT104EktdOc / old sample default with 6bPN0JyGfA4 while preserving custom user videos
+        if (fromVersion < 11 && persistedState?.workspaces) {
+          persistedState.workspaces = persistedState.workspaces.map((ws: any) => {
+            if (!Array.isArray(ws.tiles)) return ws;
+            const nextTiles = ws.tiles.map((t: any) => {
+              if (t?.type === 'video') {
+                const url = typeof t.contentUrl === 'string' ? t.contentUrl.trim() : '';
+                if (!url || url.includes('zT104EktdOc') || url.includes('jfKfPfyJRdk')) {
+                  return {
+                    ...t,
+                    contentUrl: DEFAULT_VIDEO_URL,
+                    settings: { ...(t.settings || {}), currentTime: 0 },
+                  };
+                }
+              }
+              return t;
+            });
+            return { ...ws, tiles: nextTiles };
           });
         }
         return persistedState;

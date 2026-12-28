@@ -585,7 +585,7 @@ export const Stage: React.FC<StageProps> = ({ onOpenTemplates }) => {
                 <div className="flex items-center gap-2 justify-center">
                   <button
                     onClick={() => {
-                      if (!isFocusLocked) addTile('video', 'https://www.youtube.com/watch?v=jfKfPfyJRdk');
+                      if (!isFocusLocked) addTile('video', 'https://www.youtube.com/watch?v=6bPN0JyGfA4');
                     }}
                     disabled={isFocusLocked}
                     title={isFocusLocked ? 'Locked during focus session' : 'Add video tile'}

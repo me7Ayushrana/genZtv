@@ -29,6 +29,7 @@ export interface Tile {
     controlBarPos?: 'bottom' | 'top' | 'hidden' | 'floating';
     audioOnly?: boolean;
     currentTime?: number;
+    videoPositions?: Record<string, number>;
     files?: Array<{ id: string; name: string; size: number; type: string; uploadDate: string }>;
     activeFileId?: string;
     websiteTabs?: WebsiteTab[];
