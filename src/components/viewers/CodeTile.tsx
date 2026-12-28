@@ -6,9 +6,14 @@ import {
   FilePlus,
   Trash2,
   Download,
+  Upload,
+  FolderInput,
+  FileArchive,
+  Copy,
   Pencil,
   Check,
   X,
+  Plus,
   Loader2,
   Clock,
   Cpu,
@@ -17,7 +22,6 @@ import {
   Link2,
   ArrowLeft,
   ExternalLink,
-  Code2,
   Eye,
   Maximize2,
   Minimize2,
@@ -30,10 +34,13 @@ import {
   CODE_LANGUAGES,
   CODE_LANGUAGE_GROUPS,
   detectLanguageFromFilename,
+  getFileBadge,
   getLanguageSpec,
   getMonacoLanguageForFile,
+  sanitizeRelativeCodePath,
   type CodeLanguage,
 } from '../../utils/codeLanguages';
+import { createZipBlob } from '../../utils/codeZip';
 import { getOnlineGdbEmbedUrl } from '../../utils/urlHelper';
 
 const MonacoEditor = lazy(() => import('@monaco-editor/react'));
@@ -168,6 +175,63 @@ const getBlobKey = (tileId: string, fileId: string) => `code-file-${tileId}-${fi
 
 const makeFileId = () => `cf-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
 
+const IGNORED_REPO_SEGMENTS = new Set([
+  'node_modules',
+  '.git',
+  'dist',
+  'build',
+  '.next',
+  '.vercel',
+  '__pycache__',
+  '.cache',
+  'coverage',
+  '.idea',
+  '.vscode',
+]);
+
+const BINARY_EXTENSIONS = new Set([
+  'png', 'jpg', 'jpeg', 'gif', 'webp', 'ico', 'bmp', 'tiff',
+  'mp3', 'mp4', 'wav', 'ogg', 'webm', 'mov', 'avi',
+  'zip', 'tar', 'gz', 'rar', '7z',
+  'pdf', 'doc', 'docx', 'xls', 'xlsx', 'ppt', 'pptx',
+  'woff', 'woff2', 'ttf', 'otf', 'eot',
+  'exe', 'dll', 'so', 'dylib', 'bin', 'class', 'jar', 'o', 'pyc', 'wasm',
+]);
+
+const MAX_IMPORT_FILES = 50;
+const MAX_IMPORT_FILE_BYTES = 512 * 1024;
+const MAX_IMPORT_TOTAL_BYTES = 5 * 1024 * 1024;
+
+const isLikelyBinaryFile = (name: string): boolean => {
+  const base = name.split('/').pop() || name;
+  if (base === '.DS_Store' || base === 'Thumbs.db') return true;
+  const dot = base.lastIndexOf('.');
+  if (dot <= 0) return false;
+  return BINARY_EXTENSIONS.has(base.slice(dot + 1).toLowerCase());
+};
+
+const shouldSkipRepoPath = (relPath: string): boolean =>
+  relPath.split('/').some((seg) => IGNORED_REPO_SEGMENTS.has(seg));
+
+const splitDirAndName = (relPath: string): { dir: string; base: string } => {
+  const idx = relPath.lastIndexOf('/');
+  if (idx === -1) return { dir: '', base: relPath };
+  return { dir: relPath.slice(0, idx + 1), base: relPath.slice(idx + 1) };
+};
+
+const ensureUniquePath = (desired: string, existingLower: Set<string>): string => {
+  if (!existingLower.has(desired.toLowerCase())) return desired;
+  const { dir, base } = splitDirAndName(desired);
+  const dot = base.lastIndexOf('.');
+  const stem = dot > 0 ? base.slice(0, dot) : base;
+  const ext = dot > 0 ? base.slice(dot) : '';
+  for (let n = 2; n < 200; n++) {
+    const candidate = `${dir}${stem}-${n}${ext}`;
+    if (!existingLower.has(candidate.toLowerCase())) return candidate;
+  }
+  return `${dir}${stem}-${Date.now().toString(36).slice(-4)}${ext}`;
+};
+
 const escapeRegExp = (str: string) => str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 const buildWebSrcDoc = (
@@ -290,12 +354,77 @@ export const CodeTile: React.FC<CodeTileProps> = ({ tile }) => {
   const [embedError, setEmbedError] = useState<string | null>(null);
   const [embedMode, setEmbedMode] = useState<boolean>(Boolean(onlineGdbUrl));
 
+  // Open slide tabs (multi-language simultaneous tabs)
+  const [openTabIds, setOpenTabIds] = useState<string[]>(() => {
+    const initial = files.slice(0, 12).map((f) => f.id);
+    if (activeFile && !initial.includes(activeFile.id)) initial.push(activeFile.id);
+    return initial;
+  });
+
+  // Import / Export UI state
+  const [importMenuOpen, setImportMenuOpen] = useState(false);
+  const [exportMenuOpen, setExportMenuOpen] = useState(false);
+  const [showLinkImportForm, setShowLinkImportForm] = useState(false);
+  const [linkImportInput, setLinkImportInput] = useState('');
+  const [isImportingLink, setIsImportingLink] = useState(false);
+  const [importNotice, setImportNotice] = useState<{
+    message: string;
+    isError?: boolean;
+    canEmbedUrl?: string;
+  } | null>(null);
+  const [showExportAsForm, setShowExportAsForm] = useState(false);
+  const [exportAsFilename, setExportAsFilename] = useState('');
+  const [isDraggingFiles, setIsDraggingFiles] = useState(false);
+
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const folderInputRef = useRef<HTMLInputElement>(null);
+  const importMenuRef = useRef<HTMLDivElement>(null);
+  const exportMenuRef = useRef<HTMLDivElement>(null);
+
   const dirtyRef = useRef<Set<string>>(new Set());
   const contentsRef = useRef<Record<string, string>>({});
   const filesRef = useRef<CodeFileMeta[]>(files);
   const activeFileRef = useRef<CodeFileMeta | undefined>(activeFile);
   const saveTimerRef = useRef<number | null>(null);
   const initDoneRef = useRef(false);
+
+  // Keep active file open as a slide tab and drop deleted IDs
+  useEffect(() => {
+    setOpenTabIds((prev) => {
+      const validIds = new Set(files.map((f) => f.id));
+      const next = prev.filter((id) => validIds.has(id));
+      if (activeFile?.id && !next.includes(activeFile.id)) {
+        next.push(activeFile.id);
+      }
+      if (next.length === prev.length && next.every((id, i) => id === prev[i])) return prev;
+      return next;
+    });
+  }, [activeFile?.id, files]);
+
+  // Dismiss import/export menus on outside click or Escape
+  useEffect(() => {
+    if (!importMenuOpen && !exportMenuOpen) return;
+    const onDocClick = (e: MouseEvent) => {
+      if (importMenuOpen && importMenuRef.current && !importMenuRef.current.contains(e.target as Node)) {
+        setImportMenuOpen(false);
+      }
+      if (exportMenuOpen && exportMenuRef.current && !exportMenuRef.current.contains(e.target as Node)) {
+        setExportMenuOpen(false);
+      }
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setImportMenuOpen(false);
+        setExportMenuOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', onDocClick);
+    window.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('mousedown', onDocClick);
+      window.removeEventListener('keydown', onKey);
+    };
+  }, [importMenuOpen, exportMenuOpen]);
 
   useEffect(() => {
     contentsRef.current = fileContents;
@@ -496,22 +625,21 @@ export const CodeTile: React.FC<CodeTileProps> = ({ tile }) => {
   const handleCreateFile = useCallback(
     async (e?: React.FormEvent) => {
       if (e) e.preventDefault();
-      const raw = newFileName.trim();
+      const raw = sanitizeRelativeCodePath(newFileName);
       setFileError(null);
-      if (!raw) return;
-      if (/[\\/:*?"<>|]/.test(raw)) {
-        setFileError('File name cannot contain \\ / : * ? " < > |');
+      if (!raw) {
+        if (newFileName.trim()) setFileError('Invalid path (avoid .., :, *, ?, ", <, >, |).');
         return;
       }
       if (filesRef.current.some((f) => f.name.toLowerCase() === raw.toLowerCase())) {
-        setFileError('A file with that name already exists.');
+        setFileError('A file with that path already exists.');
         return;
       }
 
       const detected = detectLanguageFromFilename(raw);
       const isSiblingWebAsset =
         codeLanguage === 'web' && /\.(html?|css|m?js)$/i.test(raw);
-      const lang: CodeLanguage = isSiblingWebAsset ? 'web' : detected || codeLanguage;
+      const lang: string = isSiblingWebAsset ? 'web' : detected || 'custom';
       const starter =
         /\.css$/i.test(raw)
           ? '/* Styles */\nbody {\n  font-family: system-ui, sans-serif;\n}\n'
@@ -526,6 +654,7 @@ export const CodeTile: React.FC<CodeTileProps> = ({ tile }) => {
       contentsRef.current[id] = starter;
       setFileContents((prev) => ({ ...prev, [id]: starter }));
       setLoadedIds((prev) => ({ ...prev, [id]: true }));
+      setOpenTabIds((prev) => (prev.includes(id) ? prev : [...prev, id]));
       updateTileSettings(tile.id, {
         codeFiles: [...filesRef.current, meta],
         activeCodeFileId: id,
@@ -540,18 +669,19 @@ export const CodeTile: React.FC<CodeTileProps> = ({ tile }) => {
 
   const handleRenameSubmit = useCallback(
     (fileId: string) => {
-      const raw = renameValue.trim();
+      const trimmed = renameValue.trim();
       setFileError(null);
-      if (!raw) {
+      if (!trimmed) {
         setRenamingId(null);
         return;
       }
-      if (/[\\/:*?"<>|]/.test(raw)) {
-        setFileError('Invalid characters in file name.');
+      const raw = sanitizeRelativeCodePath(trimmed);
+      if (!raw) {
+        setFileError('Invalid characters in file path.');
         return;
       }
       if (filesRef.current.some((f) => f.id !== fileId && f.name.toLowerCase() === raw.toLowerCase())) {
-        setFileError('Another file already uses that name.');
+        setFileError('Another file already uses that path.');
         return;
       }
       const detected = detectLanguageFromFilename(raw);
@@ -565,6 +695,288 @@ export const CodeTile: React.FC<CodeTileProps> = ({ tile }) => {
     },
     [renameValue, tile.id, updateTileSettings]
   );
+
+  const ingestImportedFiles = useCallback(
+    async (
+      incoming: Array<{ name: string; content: string }>,
+      skippedCount = 0,
+      sourceLabel = 'device'
+    ) => {
+      if (incoming.length === 0) {
+        setImportNotice({
+          message:
+            skippedCount > 0
+              ? `Skipped ${skippedCount} ignored/binary/oversized file(s). No text code files found.`
+              : 'No readable code files were found to import.',
+          isError: true,
+        });
+        return;
+      }
+
+      await flushDirtyFiles();
+      const existingLower = new Set(filesRef.current.map((f) => f.name.toLowerCase()));
+      const newMetas: CodeFileMeta[] = [];
+      const newContents: Record<string, string> = {};
+      const newLoaded: Record<string, boolean> = {};
+      const now = Date.now();
+
+      for (const item of incoming) {
+        const sanitized = sanitizeRelativeCodePath(item.name);
+        if (!sanitized) continue;
+        const uniquePath = ensureUniquePath(sanitized, existingLower);
+        existingLower.add(uniquePath.toLowerCase());
+        const detected = detectLanguageFromFilename(uniquePath);
+        const id = makeFileId();
+        newMetas.push({
+          id,
+          name: uniquePath,
+          language: detected || 'custom',
+          updatedAt: now,
+        });
+        newContents[id] = item.content;
+        newLoaded[id] = true;
+        contentsRef.current[id] = item.content;
+        await saveFileBlob(
+          getBlobKey(tile.id, id),
+          new Blob([item.content], { type: 'text/plain;charset=utf-8' })
+        );
+      }
+
+      if (newMetas.length === 0) {
+        setImportNotice({ message: 'No valid file paths to import.', isError: true });
+        return;
+      }
+
+      const firstMeta = newMetas[0];
+      const firstDetected = detectLanguageFromFilename(firstMeta.name);
+      setFileContents((prev) => ({ ...prev, ...newContents }));
+      setLoadedIds((prev) => ({ ...prev, ...newLoaded }));
+      setOpenTabIds((prev) => {
+        const combined = [...prev, ...newMetas.map((m) => m.id)];
+        return combined.slice(-15);
+      });
+      setEmbedMode(false);
+      updateTileSettings(tile.id, {
+        codeFiles: [...filesRef.current, ...newMetas],
+        activeCodeFileId: firstMeta.id,
+        ...(firstDetected ? { codeLanguage: firstDetected } : {}),
+      });
+      setImportNotice({
+        message: `Imported ${newMetas.length} file${newMetas.length === 1 ? '' : 's'} from ${sourceLabel}${
+          skippedCount > 0 ? ` (${skippedCount} skipped)` : ''
+        }.`,
+      });
+    },
+    [flushDirtyFiles, tile.id, updateTileSettings]
+  );
+
+  const readBrowserFiles = useCallback(
+    async (fileList: FileList | File[], stripTopFolder = false, sourceLabel = 'device') => {
+      const incoming: Array<{ name: string; content: string }> = [];
+      let skipped = 0;
+      let totalBytes = 0;
+      const arr = Array.from(fileList);
+
+      for (const file of arr) {
+        if (incoming.length >= MAX_IMPORT_FILES) {
+          skipped += arr.length - incoming.length - skipped;
+          break;
+        }
+        const relRaw =
+          (file as File & { webkitRelativePath?: string }).webkitRelativePath || file.name;
+        let rel = relRaw.replace(/\\/g, '/');
+        if (stripTopFolder && rel.includes('/')) {
+          rel = rel.slice(rel.indexOf('/') + 1);
+        }
+        if (
+          !rel ||
+          shouldSkipRepoPath(rel) ||
+          isLikelyBinaryFile(rel) ||
+          file.size > MAX_IMPORT_FILE_BYTES ||
+          totalBytes + file.size > MAX_IMPORT_TOTAL_BYTES
+        ) {
+          skipped += 1;
+          continue;
+        }
+        try {
+          const text = await file.text();
+          if (text.includes('\0')) {
+            skipped += 1;
+            continue;
+          }
+          totalBytes += file.size;
+          incoming.push({ name: rel, content: text });
+        } catch {
+          skipped += 1;
+        }
+      }
+
+      await ingestImportedFiles(incoming, skipped, sourceLabel);
+    },
+    [ingestImportedFiles]
+  );
+
+  const handleImportFromLink = useCallback(
+    async (e: React.FormEvent) => {
+      e.preventDefault();
+      const target = linkImportInput.trim();
+      if (!target) return;
+      setIsImportingLink(true);
+      setImportNotice(null);
+      try {
+        const res = await fetch('/api/code-import', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ url: target }),
+        });
+        const contentType = res.headers.get('content-type') || '';
+        if (res.status === 404 || !contentType.includes('application/json')) {
+          const maybeEmbed = getOnlineGdbEmbedUrl(target);
+          setImportNotice({
+            message:
+              'The /api/code-import endpoint is not reachable here. Upload the file locally or embed an OnlineGDB link instead.',
+            isError: true,
+            canEmbedUrl: maybeEmbed || undefined,
+          });
+          return;
+        }
+        const data = await res.json();
+        if (!res.ok) {
+          setImportNotice({
+            message: data.error || 'Could not import code from that link.',
+            isError: true,
+            canEmbedUrl: data.canEmbed && data.embedUrl ? data.embedUrl : undefined,
+          });
+          return;
+        }
+        await ingestImportedFiles(data.files || [], 0, data.source || 'link');
+        setLinkImportInput('');
+        setShowLinkImportForm(false);
+      } catch {
+        setImportNotice({
+          message: 'Network error importing from link. Check your connection or upload the file.',
+          isError: true,
+        });
+      } finally {
+        setIsImportingLink(false);
+      }
+    },
+    [ingestImportedFiles, linkImportInput]
+  );
+
+  const handleExportCustomFile = useCallback(
+    (e: React.FormEvent) => {
+      e.preventDefault();
+      const current = activeFileRef.current;
+      if (!current) return;
+      const desired = sanitizeRelativeCodePath(exportAsFilename || current.name);
+      if (!desired) {
+        setImportNotice({ message: 'Enter a valid export filename (e.g. solution.kt).', isError: true });
+        return;
+      }
+      const downloadName = desired.split('/').pop() || desired;
+      const content = contentsRef.current[current.id] ?? '';
+      const blob = new Blob([content], { type: 'text/plain;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = downloadName;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+      setShowExportAsForm(false);
+      setImportNotice({ message: `Exported "${downloadName}".` });
+    },
+    [exportAsFilename]
+  );
+
+  const handleExportRepoZip = useCallback(async () => {
+    await flushDirtyFiles();
+    const list = filesRef.current;
+    if (list.length === 0) return;
+
+    const zipEntries: Array<{ path: string; content: string }> = [];
+    for (const meta of list) {
+      let text = contentsRef.current[meta.id];
+      if (text === undefined) {
+        const blob = await getFileBlob(getBlobKey(tile.id, meta.id));
+        text = blob ? await blob.text() : '';
+      }
+      zipEntries.push({ path: meta.name, content: text });
+    }
+
+    const zipBlob = createZipBlob(zipEntries);
+    const safeTitle =
+      tile.title
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, '-')
+        .replace(/^-|-$/g, '') || 'genztv-code';
+    const fileName = `${safeTitle}-repo.zip`;
+    const url = URL.createObjectURL(zipBlob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = fileName;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    setExportMenuOpen(false);
+    setImportNotice({ message: `Exported ${zipEntries.length} file(s) to ${fileName}.` });
+  }, [flushDirtyFiles, tile.id, tile.title]);
+
+  const handleCopyCurrentFile = useCallback(async () => {
+    const current = activeFileRef.current;
+    if (!current) return;
+    try {
+      await navigator.clipboard.writeText(contentsRef.current[current.id] ?? '');
+      setImportNotice({ message: `Copied "${current.name}" to clipboard.` });
+    } catch {
+      setImportNotice({ message: 'Clipboard copy failed.', isError: true });
+    }
+    setExportMenuOpen(false);
+  }, []);
+
+  const handleCloseTab = useCallback(
+    (tabId: string) => {
+      setOpenTabIds((prev) => {
+        const next = prev.filter((id) => id !== tabId);
+        if (activeFileRef.current?.id === tabId && next.length > 0) {
+          const fallbackId = next[next.length - 1];
+          const meta = filesRef.current.find((f) => f.id === fallbackId);
+          const detected = meta ? detectLanguageFromFilename(meta.name) : null;
+          updateTileSettings(tile.id, {
+            activeCodeFileId: fallbackId,
+            ...(detected ? { codeLanguage: detected } : {}),
+          });
+        }
+        return next;
+      });
+    },
+    [tile.id, updateTileSettings]
+  );
+
+  const handleDragOver = (e: React.DragEvent) => {
+    if (e.dataTransfer.types.includes('Files')) {
+      e.preventDefault();
+      e.stopPropagation();
+      setIsDraggingFiles(true);
+    }
+  };
+
+  const handleDragLeave = (e: React.DragEvent) => {
+    if (e.currentTarget === e.target) {
+      setIsDraggingFiles(false);
+    }
+  };
+
+  const handleDropFiles = async (e: React.DragEvent) => {
+    if (!e.dataTransfer.files || e.dataTransfer.files.length === 0) return;
+    e.preventDefault();
+    e.stopPropagation();
+    setIsDraggingFiles(false);
+    await readBrowserFiles(e.dataTransfer.files, false, 'drag & drop');
+  };
 
   const handleDeleteFile = useCallback(
     async (file: CodeFileMeta) => {
@@ -607,8 +1019,26 @@ export const CodeTile: React.FC<CodeTileProps> = ({ tile }) => {
     const isWebProjectFile =
       Boolean(current && /\.(html?|css)$/i.test(current.name)) ||
       (codeLanguage === 'web' && hasHtml && Boolean(current && /\.m?js$/i.test(current.name)));
+    const detectedForFile = current ? detectLanguageFromFilename(current.name) : null;
+    const hasCustomExt =
+      Boolean(current && current.name.includes('.') && !isWebProjectFile && !detectedForFile && current.language === 'custom');
+
+    if (hasCustomExt && current) {
+      setRunResult({
+        status: 'Edit-Only File',
+        stdout: '',
+        stderr: `"${current.name}" is saved and syntax-highlighted, and can be exported in any extension or zipped with the repo. To execute code, switch to one of the 24 runnable languages or use Embed Link for an external compiler.`,
+        compileOutput: '',
+        time: null,
+        memory: null,
+        isError: false,
+      });
+      setOutputTab('errors');
+      return;
+    }
+
     const activeLang: CodeLanguage =
-      isWebProjectFile ? 'web' : (current && detectLanguageFromFilename(current.name)) || codeLanguage;
+      isWebProjectFile ? 'web' : detectedForFile || codeLanguage;
 
     if (activeLang === 'web') {
       const doc = buildWebSrcDoc(current, filesRef.current, contentsRef.current);
@@ -803,7 +1233,46 @@ export const CodeTile: React.FC<CodeTileProps> = ({ tile }) => {
     <div
       className="w-full h-full flex flex-col bg-aether-bg text-aether-text overflow-hidden relative"
       onKeyDown={handleContainerKeyDown}
+      onDragOver={handleDragOver}
+      onDragLeave={handleDragLeave}
+      onDrop={(e) => void handleDropFiles(e)}
     >
+      {/* Hidden local file & folder pickers */}
+      <input
+        ref={fileInputRef}
+        type="file"
+        multiple
+        className="hidden"
+        onChange={(e) => {
+          if (e.target.files && e.target.files.length > 0) {
+            void readBrowserFiles(e.target.files, false, 'device');
+          }
+          e.target.value = '';
+        }}
+      />
+      <input
+        ref={folderInputRef}
+        type="file"
+        multiple
+        webkitdirectory=""
+        className="hidden"
+        onChange={(e) => {
+          if (e.target.files && e.target.files.length > 0) {
+            void readBrowserFiles(e.target.files, true, 'folder');
+          }
+          e.target.value = '';
+        }}
+      />
+
+      {/* Drag-and-drop overlay */}
+      {isDraggingFiles && (
+        <div className="absolute inset-0 z-50 bg-aether-bg/85 backdrop-blur-sm border-2 border-dashed border-aether-primary flex flex-col items-center justify-center gap-2 pointer-events-none">
+          <Upload className="w-7 h-7 text-aether-primary" aria-hidden="true" />
+          <p className="text-sm font-semibold text-aether-text">Drop code files to import</p>
+          <p className="text-xs text-aether-muted">Any language or extension supported</p>
+        </div>
+      )}
+
       {/* Top Toolbar */}
       <div className="flex items-center justify-between gap-2 px-2.5 py-1.5 border-b border-aether-border/50 bg-aether-surface/80 flex-shrink-0 flex-wrap">
         <div className="flex items-center gap-1.5 min-w-0">
@@ -928,12 +1397,145 @@ export const CodeTile: React.FC<CodeTileProps> = ({ tile }) => {
             </>
           )}
 
+          {/* Import Menu */}
+          <div ref={importMenuRef} className="relative">
+            <button
+              type="button"
+              onClick={() => {
+                setImportMenuOpen((v) => !v);
+                setExportMenuOpen(false);
+              }}
+              title="Import files, folder repo, or code link"
+              aria-label="Import code"
+              aria-expanded={importMenuOpen}
+              className={`px-2 py-1 rounded-md border text-[11px] font-medium flex items-center gap-1 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-aether-primary ${
+                importMenuOpen
+                  ? 'border-aether-primary/50 bg-aether-primary/15 text-aether-text'
+                  : 'border-aether-border/50 text-aether-muted hover:text-aether-text hover:bg-aether-text/[0.06]'
+              }`}
+            >
+              <Upload className="w-3 h-3" aria-hidden="true" />
+              <span className="hidden md:inline">Import</span>
+            </button>
+            {importMenuOpen && (
+              <div
+                role="menu"
+                className="absolute right-0 top-full mt-1.5 w-52 rounded-lg border border-aether-border/70 bg-aether-surface shadow-2xl p-1 z-50 flex flex-col gap-0.5"
+              >
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setImportMenuOpen(false);
+                    fileInputRef.current?.click();
+                  }}
+                  className="w-full px-2.5 py-1.5 rounded-md text-left text-xs text-aether-text hover:bg-aether-text/[0.08] flex items-center gap-2"
+                >
+                  <Upload className="w-3.5 h-3.5 text-aether-muted" aria-hidden="true" />
+                  <span>Import File(s)</span>
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setImportMenuOpen(false);
+                    folderInputRef.current?.click();
+                  }}
+                  className="w-full px-2.5 py-1.5 rounded-md text-left text-xs text-aether-text hover:bg-aether-text/[0.08] flex items-center gap-2"
+                >
+                  <FolderInput className="w-3.5 h-3.5 text-aether-muted" aria-hidden="true" />
+                  <span>Import Folder / Repo</span>
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setImportMenuOpen(false);
+                    setShowLinkImportForm(true);
+                    setShowEmbedForm(false);
+                    setShowExportAsForm(false);
+                  }}
+                  className="w-full px-2.5 py-1.5 rounded-md text-left text-xs text-aether-text hover:bg-aether-text/[0.08] flex items-center gap-2"
+                >
+                  <Link2 className="w-3.5 h-3.5 text-aether-muted" aria-hidden="true" />
+                  <span>Import from Link</span>
+                </button>
+              </div>
+            )}
+          </div>
+
+          {/* Export Menu */}
+          {!embedMode && activeFile && (
+            <div ref={exportMenuRef} className="relative">
+              <button
+                type="button"
+                onClick={() => {
+                  setExportMenuOpen((v) => !v);
+                  setImportMenuOpen(false);
+                }}
+                title="Export current file or full repository"
+                aria-label="Export code"
+                aria-expanded={exportMenuOpen}
+                className={`px-2 py-1 rounded-md border text-[11px] font-medium flex items-center gap-1 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-aether-primary ${
+                  exportMenuOpen
+                    ? 'border-aether-primary/50 bg-aether-primary/15 text-aether-text'
+                    : 'border-aether-border/50 text-aether-muted hover:text-aether-text hover:bg-aether-text/[0.06]'
+                }`}
+              >
+                <Download className="w-3 h-3" aria-hidden="true" />
+                <span className="hidden md:inline">Export</span>
+              </button>
+              {exportMenuOpen && (
+                <div
+                  role="menu"
+                  className="absolute right-0 top-full mt-1.5 w-52 rounded-lg border border-aether-border/70 bg-aether-surface shadow-2xl p-1 z-50 flex flex-col gap-0.5"
+                >
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setExportMenuOpen(false);
+                      setExportAsFilename(activeFile.name.split('/').pop() || activeFile.name);
+                      setShowExportAsForm(true);
+                      setShowLinkImportForm(false);
+                      setShowEmbedForm(false);
+                    }}
+                    className="w-full px-2.5 py-1.5 rounded-md text-left text-xs text-aether-text hover:bg-aether-text/[0.08] flex items-center gap-2"
+                  >
+                    <Download className="w-3.5 h-3.5 text-aether-muted" aria-hidden="true" />
+                    <span>Export File As…</span>
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => void handleExportRepoZip()}
+                    className="w-full px-2.5 py-1.5 rounded-md text-left text-xs text-aether-text hover:bg-aether-text/[0.08] flex items-center gap-2"
+                  >
+                    <FileArchive className="w-3.5 h-3.5 text-aether-muted" aria-hidden="true" />
+                    <span>Export Repo (.zip)</span>
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => void handleCopyCurrentFile()}
+                    className="w-full px-2.5 py-1.5 rounded-md text-left text-xs text-aether-text hover:bg-aether-text/[0.08] flex items-center gap-2"
+                  >
+                    <Copy className="w-3.5 h-3.5 text-aether-muted" aria-hidden="true" />
+                    <span>Copy Current File</span>
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
+
           <button
             type="button"
             onClick={() => {
               setEmbedInput(onlineGdbUrl);
               setEmbedError(null);
               setShowEmbedForm((v) => !v);
+              setShowLinkImportForm(false);
+              setShowExportAsForm(false);
             }}
             title="Embed an OnlineGDB share link"
             aria-label="Embed OnlineGDB share link"
@@ -944,7 +1546,7 @@ export const CodeTile: React.FC<CodeTileProps> = ({ tile }) => {
             }`}
           >
             <Link2 className="w-3 h-3" aria-hidden="true" />
-            <span className="hidden lg:inline">Embed Link</span>
+            <span className="hidden lg:inline">Embed</span>
           </button>
         </div>
       </div>
@@ -984,6 +1586,120 @@ export const CodeTile: React.FC<CodeTileProps> = ({ tile }) => {
             Converted automatically to <span className="font-mono">onlinegdb.com/embed/ID</span>.
           </p>
         </form>
+      )}
+
+      {/* Inline Import from Code Link Bar */}
+      {showLinkImportForm && (
+        <form
+          onSubmit={(e) => void handleImportFromLink(e)}
+          className="px-3 py-2 border-b border-aether-border/50 bg-aether-surface flex flex-col gap-1.5 flex-shrink-0"
+        >
+          <div className="flex items-center gap-2">
+            <input
+              type="text"
+              value={linkImportInput}
+              onChange={(e) => setLinkImportInput(e.target.value)}
+              placeholder="Paste OnlineGDB, GitHub Gist/file, Pastebin, Wandbox permlink, or raw code URL"
+              className="flex-1 min-w-0 px-2.5 py-1.5 rounded-md bg-aether-bg border border-aether-border/60 text-xs text-aether-text placeholder-aether-muted/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-aether-primary"
+              autoFocus
+            />
+            <button
+              type="submit"
+              disabled={isImportingLink}
+              className="px-3 py-1.5 rounded-md bg-aether-primary hover:bg-aether-primary-hover disabled:opacity-60 text-white text-xs font-semibold flex items-center gap-1.5 flex-shrink-0"
+            >
+              {isImportingLink && <Loader2 className="w-3 h-3 animate-spin" aria-hidden="true" />}
+              <span>{isImportingLink ? 'Importing…' : 'Import'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowLinkImportForm(false)}
+              aria-label="Close import link form"
+              className="p-1.5 rounded-md text-aether-muted hover:text-aether-text hover:bg-aether-text/[0.06]"
+            >
+              <X className="w-3.5 h-3.5" aria-hidden="true" />
+            </button>
+          </div>
+          <p className="text-[10px] text-aether-muted">
+            Supports GitHub Gist (all files), GitHub file links, Wandbox permlinks, Pastebin, OnlineGDB (with Embed fallback), and raw text URLs.
+          </p>
+        </form>
+      )}
+
+      {/* Inline Export File As (any language / extension) */}
+      {showExportAsForm && activeFile && (
+        <form
+          onSubmit={handleExportCustomFile}
+          className="px-3 py-2 border-b border-aether-border/50 bg-aether-surface flex flex-col gap-1.5 flex-shrink-0"
+        >
+          <div className="flex items-center gap-2">
+            <input
+              type="text"
+              value={exportAsFilename}
+              onChange={(e) => setExportAsFilename(e.target.value)}
+              placeholder="filename.ext (e.g. solution.kt, main.cpp, notes.txt)"
+              className="flex-1 min-w-0 px-2.5 py-1.5 rounded-md bg-aether-bg border border-aether-border/60 text-xs font-mono text-aether-text placeholder-aether-muted/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-aether-primary"
+              autoFocus
+            />
+            <button
+              type="submit"
+              className="px-3 py-1.5 rounded-md bg-aether-primary hover:bg-aether-primary-hover text-white text-xs font-semibold flex-shrink-0"
+            >
+              Download
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowExportAsForm(false)}
+              aria-label="Close export form"
+              className="p-1.5 rounded-md text-aether-muted hover:text-aether-text hover:bg-aether-text/[0.06]"
+            >
+              <X className="w-3.5 h-3.5" aria-hidden="true" />
+            </button>
+          </div>
+          <p className="text-[10px] text-aether-muted">
+            Type any filename and extension to export in any language.
+          </p>
+        </form>
+      )}
+
+      {/* Import / Export Notice Banner */}
+      {importNotice && (
+        <div
+          role="status"
+          className={`px-3 py-1.5 border-b text-[11px] flex items-center justify-between gap-2 flex-shrink-0 ${
+            importNotice.isError
+              ? 'bg-red-500/10 border-red-500/25 text-red-300'
+              : 'bg-emerald-500/10 border-emerald-500/25 text-emerald-300'
+          }`}
+        >
+          <span className="truncate">{importNotice.message}</span>
+          <div className="flex items-center gap-2 flex-shrink-0">
+            {importNotice.canEmbedUrl && (
+              <button
+                type="button"
+                onClick={() => {
+                  const url = importNotice.canEmbedUrl!;
+                  updateTileSettings(tile.id, { onlineGdbUrl: url });
+                  setEmbedInput(url);
+                  setEmbedMode(true);
+                  setShowLinkImportForm(false);
+                  setImportNotice(null);
+                }}
+                className="px-2 py-0.5 rounded bg-aether-primary hover:bg-aether-primary-hover text-white text-[10px] font-semibold"
+              >
+                Embed Instead
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => setImportNotice(null)}
+              aria-label="Dismiss message"
+              className="p-0.5 rounded hover:bg-white/10"
+            >
+              <X className="w-3 h-3" aria-hidden="true" />
+            </button>
+          </div>
+        </div>
       )}
 
       {/* Embedded OnlineGDB Mode */}
@@ -1032,7 +1748,7 @@ export const CodeTile: React.FC<CodeTileProps> = ({ tile }) => {
                     autoFocus
                     value={newFileName}
                     onChange={(e) => setNewFileName(e.target.value)}
-                    placeholder="styles.css"
+                    placeholder="src/app.py"
                     className="flex-1 min-w-0 px-1.5 py-1 rounded bg-aether-bg border border-aether-border/70 text-[11px] font-mono text-aether-text focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-aether-primary"
                     onKeyDown={(e) => {
                       if (e.key === 'Escape') setCreatingFile(false);
@@ -1106,8 +1822,19 @@ export const CodeTile: React.FC<CodeTileProps> = ({ tile }) => {
                       ) : (
                         <>
                           <div className="flex items-center gap-1.5 min-w-0">
-                            <Code2 className="w-3 h-3 flex-shrink-0 opacity-70" aria-hidden="true" />
-                            <span className="font-mono text-[11px] truncate">{file.name}</span>
+                            <span className="text-[9px] font-mono font-semibold px-1 py-px rounded bg-aether-text/[0.08] text-aether-muted flex-shrink-0">
+                              {getFileBadge(file.name)}
+                            </span>
+                            <span className="font-mono text-[11px] truncate" title={file.name}>
+                              {file.name.includes('/') ? (
+                                <>
+                                  <span className="text-aether-muted/70">{splitDirAndName(file.name).dir}</span>
+                                  <span>{splitDirAndName(file.name).base}</span>
+                                </>
+                              ) : (
+                                file.name
+                              )}
+                            </span>
                           </div>
                           <div className="flex items-center gap-0.5 opacity-0 group-hover:opacity-100 focus-within:opacity-100 flex-shrink-0">
                             <button
@@ -1162,6 +1889,95 @@ export const CodeTile: React.FC<CodeTileProps> = ({ tile }) => {
 
           {/* Editor + Output Vertical Split */}
           <div className="flex-1 min-w-0 min-h-0 flex flex-col overflow-hidden">
+            {/* Multi-language Open File Tabs (Slides Bar) */}
+            {!previewExpanded && openTabIds.length > 0 && (
+              <div
+                role="tablist"
+                aria-label="Open code tabs"
+                className="flex items-center gap-0.5 px-1.5 py-1 border-b border-aether-border/40 bg-aether-surface/60 overflow-x-auto scrollbar-thin flex-shrink-0"
+              >
+                {openTabIds.map((tabId) => {
+                  const tabFile = files.find((f) => f.id === tabId);
+                  if (!tabFile) return null;
+                  const isTabActive = tabFile.id === activeFile?.id;
+                  const { base } = splitDirAndName(tabFile.name);
+                  return (
+                    <div
+                      key={tabFile.id}
+                      role="tab"
+                      tabIndex={0}
+                      aria-selected={isTabActive}
+                      onClick={() => {
+                        void flushDirtyFiles();
+                        const hasHtml = filesRef.current.some((f) => /\.html?$/i.test(f.name));
+                        const keepWebMode =
+                          codeLanguage === 'web' && hasHtml && /\.(html?|css|m?js)$/i.test(tabFile.name);
+                        const detected = keepWebMode ? 'web' : detectLanguageFromFilename(tabFile.name);
+                        updateTileSettings(tile.id, {
+                          activeCodeFileId: tabFile.id,
+                          ...(detected ? { codeLanguage: detected } : {}),
+                        });
+                      }}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault();
+                          const detected = detectLanguageFromFilename(tabFile.name);
+                          updateTileSettings(tile.id, {
+                            activeCodeFileId: tabFile.id,
+                            ...(detected ? { codeLanguage: detected } : {}),
+                          });
+                        }
+                      }}
+                      title={tabFile.name}
+                      className={`group flex items-center gap-1.5 pl-2 pr-1 py-1 rounded-md text-[11px] font-mono cursor-pointer flex-shrink-0 max-w-[170px] border transition-colors ${
+                        isTabActive
+                          ? 'bg-aether-bg border-aether-border/70 text-aether-text font-medium'
+                          : 'bg-transparent border-transparent text-aether-muted hover:text-aether-text hover:bg-aether-text/[0.05]'
+                      }`}
+                    >
+                      <span
+                        className={`text-[9px] font-semibold px-1 rounded ${
+                          isTabActive
+                            ? 'bg-aether-primary/20 text-aether-primary'
+                            : 'bg-aether-text/[0.08] text-aether-muted'
+                        }`}
+                      >
+                        {getFileBadge(tabFile.name)}
+                      </span>
+                      <span className="truncate">{base}</span>
+                      {openTabIds.length > 1 && (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handleCloseTab(tabFile.id);
+                          }}
+                          aria-label={`Close tab ${tabFile.name}`}
+                          className="p-0.5 rounded opacity-60 hover:opacity-100 hover:bg-aether-text/[0.1]"
+                        >
+                          <X className="w-2.5 h-2.5" aria-hidden="true" />
+                        </button>
+                      )}
+                    </div>
+                  );
+                })}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowExplorer(true);
+                    setCreatingFile(true);
+                    setFileError(null);
+                    setNewFileName('');
+                  }}
+                  title="New file tab"
+                  aria-label="New file tab"
+                  className="p-1 rounded text-aether-muted hover:text-aether-text hover:bg-aether-text/[0.08] flex-shrink-0"
+                >
+                  <Plus className="w-3 h-3" aria-hidden="true" />
+                </button>
+              </div>
+            )}
+
             {/* Monaco Editor Surface */}
             {!previewExpanded && (
               <div className="flex-1 min-h-[120px] relative overflow-hidden">

@@ -403,13 +403,79 @@ export const detectLanguageFromFilename = (filename: string): CodeLanguage | nul
 };
 
 export const getMonacoLanguageForFile = (filename: string, fallback: CodeLanguage): string => {
-  const lower = filename.toLowerCase();
+  const base = filename.split('/').pop() || filename;
+  const lower = base.toLowerCase();
+
+  // Exact special filenames
+  if (lower === 'dockerfile' || lower.startsWith('dockerfile.')) return 'dockerfile';
+  if (lower === 'makefile' || lower === 'gnumakefile') return 'plaintext';
+  if (lower === '.gitignore' || lower === '.env' || lower.startsWith('.env.')) return 'ini';
+
+  // Common extra/unlisted languages for rich editing & repo support
   if (lower.endsWith('.css')) return 'css';
-  if (lower.endsWith('.json')) return 'json';
-  if (lower.endsWith('.md')) return 'markdown';
-  if (lower.endsWith('.xml') || lower.endsWith('.svg')) return 'xml';
+  if (lower.endsWith('.scss')) return 'scss';
+  if (lower.endsWith('.less')) return 'less';
+  if (lower.endsWith('.tsx')) return 'typescript';
+  if (lower.endsWith('.jsx')) return 'javascript';
+  if (lower.endsWith('.vue') || lower.endsWith('.svelte')) return 'html';
+  if (lower.endsWith('.json') || lower.endsWith('.jsonc')) return 'json';
+  if (lower.endsWith('.md') || lower.endsWith('.mdx')) return 'markdown';
+  if (lower.endsWith('.xml') || lower.endsWith('.svg') || lower.endsWith('.plist')) return 'xml';
   if (lower.endsWith('.yaml') || lower.endsWith('.yml')) return 'yaml';
+  if (lower.endsWith('.toml') || lower.endsWith('.ini') || lower.endsWith('.cfg') || lower.endsWith('.conf')) return 'ini';
+  if (lower.endsWith('.kt') || lower.endsWith('.kts')) return 'kotlin';
+  if (lower.endsWith('.dart')) return 'dart';
+  if (lower.endsWith('.graphql') || lower.endsWith('.gql')) return 'graphql';
+  if (lower.endsWith('.bat') || lower.endsWith('.cmd')) return 'bat';
+  if (lower.endsWith('.ps1')) return 'powershell';
+  if (lower.endsWith('.sol')) return 'sol';
+  if (lower.endsWith('.zsh') || lower.endsWith('.fish')) return 'shell';
+  if (lower.endsWith('.txt') || lower.endsWith('.csv') || lower.endsWith('.tsv') || lower.endsWith('.log')) return 'plaintext';
+
   const detected = detectLanguageFromFilename(lower);
   if (detected) return getLanguageSpec(detected).monacoLanguage;
   return getLanguageSpec(fallback).monacoLanguage;
+};
+
+export const getFileBadge = (filename: string): string => {
+  const base = filename.split('/').pop() || filename;
+  const lower = base.toLowerCase();
+  if (lower === 'dockerfile' || lower.startsWith('dockerfile.')) return 'DKR';
+  if (lower === 'makefile') return 'MK';
+  if (lower.startsWith('.env')) return 'ENV';
+  const dot = base.lastIndexOf('.');
+  if (dot <= 0 || dot === base.length - 1) return 'TXT';
+  const ext = base.slice(dot + 1).toUpperCase();
+  const map: Record<string, string> = {
+    HTML: 'HTM',
+    HTM: 'HTM',
+    JAVASCRIPT: 'JS',
+    TYPESCRIPT: 'TS',
+    PYTHON: 'PY',
+    YAML: 'YML',
+    JSON: 'JSN',
+    MARKDOWN: 'MD',
+    SHELL: 'SH',
+    BASH: 'SH',
+    RUST: 'RS',
+    RUBY: 'RB',
+    PERL: 'PL',
+    HASKELL: 'HS',
+    ELIXIR: 'EX',
+    JULIA: 'JL',
+    OCAML: 'ML',
+    CSHARP: 'C#',
+    CS: 'C#',
+  };
+  return map[ext] || ext.slice(0, 4);
+};
+
+export const sanitizeRelativeCodePath = (raw: string): string | null => {
+  const normalized = raw.trim().replace(/\\/g, '/').replace(/^\/+/, '');
+  if (!normalized) return null;
+  if (/[:*?"<>|\0]/.test(normalized)) return null;
+  const parts = normalized.split('/').filter(Boolean);
+  if (parts.length === 0) return null;
+  if (parts.some((p) => p === '.' || p === '..')) return null;
+  return parts.join('/');
 };

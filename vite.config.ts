@@ -3,13 +3,20 @@ import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import codeRunHandler from './api/code-run.ts'
+import codeImportHandler from './api/code-import.ts'
 
 const MAX_BODY_BYTES = 256 * 1024 // 256 KB guard for local dev/preview middleware
 
 function createApiMiddleware() {
   return (req: IncomingMessage, res: ServerResponse, next: () => void) => {
     const urlPath = (req.url || '').split('?')[0]
-    if (urlPath !== '/api/code-run') {
+    const handler =
+      urlPath === '/api/code-run'
+        ? codeRunHandler
+        : urlPath === '/api/code-import'
+        ? codeImportHandler
+        : null
+    if (!handler) {
       next()
       return
     }
@@ -60,7 +67,7 @@ function createApiMiddleware() {
       }
 
       Promise.resolve(
-        codeRunHandler(
+        handler(
           {
             method: req.method,
             body: parsed,
