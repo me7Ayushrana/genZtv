@@ -252,7 +252,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
     const tileQuickAdds: Array<{ type: TileType; label: string; desc: string }> = [
       { type: 'video', label: 'Add YouTube Video Tile', desc: 'Watch and take timestamped notes' },
       { type: 'note', label: 'Add Notes Tile', desc: 'WordDeck rich-text editor' },
-      { type: 'code', label: 'Add Code Tile', desc: 'Monaco editor with 24 languages & HTML/CSS/JS sandbox' },
+      { type: 'code', label: 'Add Code Tile', desc: 'Monaco editor with 25 languages & HTML/CSS/JS sandbox' },
       { type: 'pdf', label: 'Add PDF Document Tile', desc: 'Open a PDF URL or local file' },
       { type: 'website', label: 'Add Website Tile', desc: 'Embed a webpage or docs' },
       { type: 'file', label: 'Add File Viewer Tile', desc: 'Upload CSV, PDF, code, or markdown' },

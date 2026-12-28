@@ -19,7 +19,8 @@ export type CodeLanguage =
   | 'swift'
   | 'scala'
   | 'haskell'
-  | 'elixir'
+  | 'kotlin'
+  | 'dart'
   | 'julia'
   | 'zig'
   | 'ocaml';
@@ -94,10 +95,8 @@ export const CODE_LANGUAGES: CodeLanguageSpec[] = [
     monacoLanguage: 'python',
     defaultFilename: 'main.py',
     extension: '.py',
-    starterCode: `import sys
-
-name = sys.stdin.read().strip() or "genZtv"
-print(f"Hello, {name}!")
+    starterCode: `# Python 3
+print("Hello from genZtv!")
 `,
   },
   {
@@ -325,13 +324,27 @@ main = putStrLn "Hello from genZtv!"
 `,
   },
   {
-    id: 'elixir',
-    label: 'Elixir',
+    id: 'kotlin',
+    label: 'Kotlin',
+    group: 'Popular',
+    monacoLanguage: 'kotlin',
+    defaultFilename: 'Main.kt',
+    extension: '.kt',
+    starterCode: `fun main() {
+    println("Hello from genZtv!")
+}
+`,
+  },
+  {
+    id: 'dart',
+    label: 'Dart',
     group: 'More Languages',
-    monacoLanguage: 'elixir',
-    defaultFilename: 'main.exs',
-    extension: '.exs',
-    starterCode: `IO.puts("Hello from genZtv!")
+    monacoLanguage: 'dart',
+    defaultFilename: 'main.dart',
+    extension: '.dart',
+    starterCode: `void main() {
+  print("Hello from genZtv!");
+}
 `,
   },
   {
@@ -395,7 +408,8 @@ export const detectLanguageFromFilename = (filename: string): CodeLanguage | nul
   if (lower.endsWith('.swift')) return 'swift';
   if (lower.endsWith('.scala')) return 'scala';
   if (lower.endsWith('.hs')) return 'haskell';
-  if (lower.endsWith('.ex') || lower.endsWith('.exs')) return 'elixir';
+  if (lower.endsWith('.kt') || lower.endsWith('.kts')) return 'kotlin';
+  if (lower.endsWith('.dart')) return 'dart';
   if (lower.endsWith('.jl')) return 'julia';
   if (lower.endsWith('.zig')) return 'zig';
   if (lower.endsWith('.ml') || lower.endsWith('.mli')) return 'ocaml';
@@ -425,6 +439,7 @@ export const getMonacoLanguageForFile = (filename: string, fallback: CodeLanguag
   if (lower.endsWith('.toml') || lower.endsWith('.ini') || lower.endsWith('.cfg') || lower.endsWith('.conf')) return 'ini';
   if (lower.endsWith('.kt') || lower.endsWith('.kts')) return 'kotlin';
   if (lower.endsWith('.dart')) return 'dart';
+  if (lower.endsWith('.ex') || lower.endsWith('.exs')) return 'elixir';
   if (lower.endsWith('.graphql') || lower.endsWith('.gql')) return 'graphql';
   if (lower.endsWith('.bat') || lower.endsWith('.cmd')) return 'bat';
   if (lower.endsWith('.ps1')) return 'powershell';

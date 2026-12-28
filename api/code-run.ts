@@ -2,9 +2,10 @@
 // NEVER executes user code directly on our server.
 // API keys MUST live only in server environment variables (never VITE_*).
 //
-// Priority:
+// Execution priority:
 //   1. Judge0 (when JUDGE0_API_KEY or JUDGE0_API_URL is configured)
-//   2. Wandbox public compiler API (no key required, fallback when Judge0 is unset)
+//   2. Compiler Explorer / Godbolt execute API (fast ~1s compilation, no key needed)
+//   3. Wandbox public compiler API (fallback for PHP, Bash, SQL, R, Elixir, etc.)
 
 interface IncomingRequest {
   method?: string;
@@ -19,27 +20,52 @@ interface OutgoingResponse {
 }
 
 const LANGUAGE_TO_JUDGE0_ID: Record<string, number> = {
-  c: 50,          // C (GCC 9.2.0)
-  cpp: 54,        // C++ (GCC 9.2.0)
-  java: 62,       // Java (OpenJDK 13.0.1)
-  python: 71,     // Python (3.8.1)
-  javascript: 63, // JavaScript (Node.js 12.14.0)
-  typescript: 74, // TypeScript (3.7.4)
-  csharp: 51,     // C# (Mono 6.6.0.161)
-  go: 60,         // Go (1.13.5)
-  rust: 73,       // Rust (1.40.0)
-  php: 68,        // PHP (7.4.1)
-  ruby: 72,       // Ruby (2.7.0)
-  bash: 46,       // Bash (5.0.0)
-  sql: 82,        // SQL (SQLite 3.27.2)
-  r: 80,          // R (4.0.0)
-  lua: 64,        // Lua (5.3.5)
-  perl: 85,       // Perl (5.28.1)
-  swift: 83,      // Swift (5.2.3)
-  scala: 81,      // Scala (2.13.2)
-  haskell: 61,    // Haskell (GHC 8.8.1)
-  elixir: 57,     // Elixir (1.9.4)
-  ocaml: 65,      // OCaml (4.09.0)
+  c: 50,
+  cpp: 54,
+  java: 62,
+  python: 71,
+  javascript: 63,
+  typescript: 74,
+  csharp: 51,
+  go: 60,
+  rust: 73,
+  php: 68,
+  ruby: 72,
+  bash: 46,
+  sql: 82,
+  r: 80,
+  lua: 64,
+  perl: 85,
+  swift: 83,
+  scala: 81,
+  haskell: 61,
+  elixir: 57,
+  ocaml: 65,
+  kotlin: 78,
+  dart: 90,
+};
+
+// Verified compiler IDs from https://godbolt.org/api/compilers
+const LANGUAGE_TO_GODBOLT: Record<string, { compiler: string; lang: string }> = {
+  c: { compiler: 'cg142', lang: 'c' },
+  cpp: { compiler: 'g142', lang: 'c++' },
+  java: { compiler: 'java2100', lang: 'java' },
+  python: { compiler: 'python312', lang: 'python' },
+  javascript: { compiler: 'v8113', lang: 'javascript' },
+  rust: { compiler: 'r1830', lang: 'rust' },
+  go: { compiler: 'gl1238', lang: 'go' },
+  csharp: { compiler: 'dotnet90csharpcoreclr', lang: 'csharp' },
+  ruby: { compiler: 'ruby3314', lang: 'ruby' },
+  swift: { compiler: 'swift603', lang: 'swift' },
+  scala: { compiler: 'scalac384', lang: 'scala' },
+  haskell: { compiler: 'ghc9102', lang: 'haskell' },
+  zig: { compiler: 'z0130', lang: 'zig' },
+  ocaml: { compiler: 'ocaml5100', lang: 'ocaml' },
+  lua: { compiler: 'lua547', lang: 'lua' },
+  perl: { compiler: 'perl5423', lang: 'perl' },
+  julia: { compiler: 'julia_1_11_9', lang: 'julia' },
+  kotlin: { compiler: 'kotlinc2421', lang: 'kotlin' },
+  dart: { compiler: 'dart394', lang: 'dart' },
 };
 
 // Verified stable compiler identifiers on https://wandbox.org/api/list.json
@@ -71,20 +97,20 @@ const LANGUAGE_TO_WANDBOX: Record<string, string> = {
 
 const ALL_SUPPORTED = new Set([
   ...Object.keys(LANGUAGE_TO_JUDGE0_ID),
+  ...Object.keys(LANGUAGE_TO_GODBOLT),
   ...Object.keys(LANGUAGE_TO_WANDBOX),
 ]);
 
 const MAX_SOURCE_CHARS = 64_000;
 const MAX_STDIN_CHARS = 16_000;
 const MAX_OUTPUT_CHARS = 16_000;
-const RATE_LIMIT_WINDOW_MS = 60 * 60 * 1000; // 1 hour
+const RATE_LIMIT_WINDOW_MS = 60 * 60 * 1000;
 const RATE_LIMIT_MAX_REQUESTS = 40;
 const CPU_TIME_LIMIT_SEC = 5;
 const WALL_TIME_LIMIT_SEC = 10;
-const MEMORY_LIMIT_KB = 128_000; // 128 MB
-const UPSTREAM_TIMEOUT_MS = 25_000;
+const MEMORY_LIMIT_KB = 128_000;
+const UPSTREAM_TIMEOUT_MS = 22_000;
 
-// Best-effort in-memory sliding window limiter (per serverless instance).
 const ipHits = new Map<string, number[]>();
 
 const getClientIp = (req: IncomingRequest): string => {
@@ -107,6 +133,8 @@ const isRateLimited = (ip: string): boolean => {
   return false;
 };
 
+const stripAnsi = (value: string): string => value.replace(/\x1b\[[0-9;]*[A-Za-z]/g, '');
+
 const decodeBase64Utf8 = (input: unknown): string => {
   if (typeof input !== 'string' || !input) return '';
   try {
@@ -119,13 +147,21 @@ const decodeBase64Utf8 = (input: unknown): string => {
 const encodeBase64Utf8 = (input: string): string => Buffer.from(input, 'utf-8').toString('base64');
 
 const truncateText = (value: string): { text: string; truncated: boolean } => {
-  if (value.length <= MAX_OUTPUT_CHARS) {
-    return { text: value, truncated: false };
+  const cleaned = stripAnsi(value);
+  if (cleaned.length <= MAX_OUTPUT_CHARS) {
+    return { text: cleaned, truncated: false };
   }
   return {
-    text: `${value.slice(0, MAX_OUTPUT_CHARS)}\n\n[Output truncated at ${MAX_OUTPUT_CHARS.toLocaleString()} characters]`,
+    text: `${cleaned.slice(0, MAX_OUTPUT_CHARS)}\n\n[Output truncated at ${MAX_OUTPUT_CHARS.toLocaleString()} characters]`,
     truncated: true,
   };
+};
+
+const linesToText = (lines: unknown): string => {
+  if (!Array.isArray(lines)) return '';
+  return lines
+    .map((line) => (typeof line === 'object' && line !== null && 'text' in line ? String((line as { text?: unknown }).text ?? '') : ''))
+    .join('\n');
 };
 
 async function runViaJudge0(
@@ -146,10 +182,7 @@ async function runViaJudge0(
   const baseUrl = (customUrl || 'https://judge0-ce.p.rapidapi.com').replace(/\/+$/, '');
   const submitUrl = `${baseUrl}/submissions?base64_encoded=true&wait=true`;
 
-  const headers: Record<string, string> = {
-    'Content-Type': 'application/json',
-  };
-
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
   if (apiKey) {
     headers['X-RapidAPI-Key'] = apiKey;
     try {
@@ -158,9 +191,7 @@ async function runViaJudge0(
       headers['X-RapidAPI-Host'] = 'judge0-ce.p.rapidapi.com';
     }
   }
-  if (authToken) {
-    headers['X-Auth-Token'] = authToken;
-  }
+  if (authToken) headers['X-Auth-Token'] = authToken;
 
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), UPSTREAM_TIMEOUT_MS);
@@ -230,6 +261,110 @@ async function runViaJudge0(
   }
 }
 
+async function runViaGodbolt(
+  language: string,
+  sourceCode: string,
+  stdin: string
+): Promise<{ status: number; payload: Record<string, unknown> } | null> {
+  const spec = LANGUAGE_TO_GODBOLT[language];
+  if (!spec) return null;
+
+  // Godbolt compiles Java as example.java — drop `public` from `public class Main`
+  // so javac compiles cleanly without requiring filename == public class name.
+  const preparedCode =
+    language === 'java'
+      ? sourceCode.replace(/\bpublic\s+class\s+([A-Za-z_]\w*)/, 'class $1')
+      : sourceCode;
+
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), UPSTREAM_TIMEOUT_MS);
+
+  try {
+    const upstream = await fetch(`https://godbolt.org/api/compiler/${spec.compiler}/compile`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+      },
+      signal: controller.signal,
+      body: JSON.stringify({
+        source: preparedCode,
+        lang: spec.lang,
+        options: {
+          compilerOptions: { executorRequest: true },
+          executeParameters: { stdin },
+          filters: { execute: true },
+        },
+      }),
+    });
+
+    if (!upstream.ok) return null;
+
+    const result = (await upstream.json()) as {
+      code?: number;
+      timedOut?: boolean;
+      didExecute?: boolean;
+      stdout?: Array<{ text?: string }>;
+      stderr?: Array<{ text?: string }>;
+      execTime?: number;
+      buildResult?: {
+        code?: number;
+        stderr?: Array<{ text?: string }>;
+        stdout?: Array<{ text?: string }>;
+        execTime?: number;
+      };
+    };
+
+    const buildFailed =
+      !result.didExecute &&
+      typeof result.buildResult?.code === 'number' &&
+      result.buildResult.code !== 0;
+
+    const buildErrRaw = buildFailed
+      ? [linesToText(result.buildResult?.stderr), linesToText(result.buildResult?.stdout)]
+          .filter(Boolean)
+          .join('\n')
+      : '';
+    const stdoutRaw = linesToText(result.stdout);
+    const stderrRaw = buildFailed ? '' : linesToText(result.stderr);
+
+    const out = truncateText(stdoutRaw);
+    const err = truncateText(stderrRaw);
+    const comp = truncateText(buildErrRaw);
+
+    const totalMs = (result.execTime ?? 0) + (result.buildResult?.execTime ?? 0);
+    const timeLabel = totalMs > 0 ? `${(totalMs / 1000).toFixed(2)}s` : null;
+
+    const isOk = !result.timedOut && !buildFailed && (result.code ?? 0) === 0;
+    const statusLabel = result.timedOut
+      ? 'Time Limit Exceeded'
+      : buildFailed
+      ? 'Compilation Error'
+      : isOk
+      ? 'Accepted'
+      : `Exit Code ${result.code ?? 1}`;
+
+    return {
+      status: 200,
+      payload: {
+        engine: 'godbolt',
+        status: statusLabel,
+        statusId: result.timedOut ? 5 : buildFailed ? 6 : isOk ? 3 : 11,
+        stdout: out.text,
+        stderr: err.text,
+        compileOutput: comp.text,
+        time: timeLabel,
+        memory: null,
+        truncated: out.truncated || err.truncated || comp.truncated,
+      },
+    };
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
 async function runViaWandbox(
   language: string,
   sourceCode: string,
@@ -238,12 +373,10 @@ async function runViaWandbox(
 ): Promise<void> {
   const compiler = LANGUAGE_TO_WANDBOX[language];
   if (!compiler) {
-    res.status(400).json({ error: `Language "${language}" is not supported by the fallback compiler.` });
+    res.status(502).json({ error: `Compiler service unavailable for "${language}". Please try again.` });
     return;
   }
 
-  // Wandbox saves Java files as prog.java — strip "public" from `public class Main`
-  // so javac compiles cleanly without requiring filename == public class name.
   const preparedCode =
     language === 'java'
       ? sourceCode.replace(/\bpublic\s+class\s+([A-Za-z_]\w*)/, 'class $1')
@@ -269,8 +402,8 @@ async function runViaWandbox(
       res.status(upstream.status === 429 ? 429 : 502).json({
         error:
           upstream.status === 429
-            ? 'Compiler rate limit reached. Wait a moment and try again.'
-            : `Wandbox compiler service returned an error (${upstream.status}).`,
+            ? 'Remote compiler rate limit reached. Wait a few seconds and try again.'
+            : `Remote compiler returned an error (${upstream.status}).`,
       });
       return;
     }
@@ -314,7 +447,7 @@ async function runViaWandbox(
     const isAbort = err instanceof Error && err.name === 'AbortError';
     res.status(isAbort ? 504 : 502).json({
       error: isAbort
-        ? `Compilation timed out after ${Math.round(UPSTREAM_TIMEOUT_MS / 1000)}s.`
+        ? `Compilation timed out after ${Math.round(UPSTREAM_TIMEOUT_MS / 1000)}s. Please try again.`
         : 'Failed to reach remote compiler service.',
     });
   } finally {
@@ -384,9 +517,17 @@ export default async function handler(req: IncomingRequest, res: OutgoingRespons
     return;
   }
 
-  // Prefer configured Judge0 (with server-only keys/limits); fall back to Wandbox.
+  // 1. Prefer configured Judge0 (server-only keys & full memory metrics)
   const handledByJudge0 = await runViaJudge0(language, sourceCode, safeStdin, res);
   if (handledByJudge0) return;
 
+  // 2. Fast Compiler Explorer (Godbolt) execution engine
+  const godboltResult = await runViaGodbolt(language, sourceCode, safeStdin);
+  if (godboltResult) {
+    res.status(godboltResult.status).json(godboltResult.payload);
+    return;
+  }
+
+  // 3. Fallback to Wandbox (PHP, Bash, SQL, R, Elixir, TypeScript, or transient outage)
   await runViaWandbox(language, sourceCode, safeStdin, res);
 }
