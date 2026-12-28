@@ -188,10 +188,16 @@ export const getOnlineGdbEmbedUrl = (raw: string): string | null => {
     const segments = parsed.pathname.split('/').filter(Boolean);
     if (segments.length === 0) return null;
 
-    if (segments[0] === 'embed' && segments[1] && /^[A-Za-z0-9_-]+$/.test(segments[1])) {
-      return `https://www.onlinegdb.com/embed/${segments[1]}`;
-    }
-    if (segments[0] === 'fork' && segments[1] && /^[A-Za-z0-9_-]+$/.test(segments[1])) {
+    if (
+      (segments[0] === 'embed' ||
+        segments[0] === 'fork' ||
+        segments[0] === 'edit' ||
+        segments[0] === 'view' ||
+        segments[0] === 'share' ||
+        segments[0] === 'code') &&
+      segments[1] &&
+      /^[A-Za-z0-9_-]+$/.test(segments[1])
+    ) {
       return `https://www.onlinegdb.com/embed/${segments[1]}`;
     }
     // Single-segment share link like onlinegdb.com/AbCdEf123 (skip known non-share pages)

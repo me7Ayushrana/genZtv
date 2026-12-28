@@ -1195,7 +1195,7 @@ export const CodeTile: React.FC<CodeTileProps> = ({ tile }) => {
     setEmbedError(null);
     const normalized = getOnlineGdbEmbedUrl(embedInput);
     if (!normalized) {
-      setEmbedError('Paste a valid OnlineGDB share link (e.g. onlinegdb.com/AbCdEf123 or onlinegdb.com/embed/AbCdEf123).');
+      setEmbedError('Paste a valid OnlineGDB link (e.g. onlinegdb.com/edit/ID, /fork/ID, /embed/ID, or /ID).');
       return;
     }
     updateTileSettings(tile.id, { onlineGdbUrl: normalized });
@@ -1562,7 +1562,7 @@ export const CodeTile: React.FC<CodeTileProps> = ({ tile }) => {
               type="text"
               value={embedInput}
               onChange={(e) => setEmbedInput(e.target.value)}
-              placeholder="Paste OnlineGDB share link (e.g. https://onlinegdb.com/AbCdEf123)"
+              placeholder="Paste OnlineGDB link (e.g. https://onlinegdb.com/edit/AbCdEf123)"
               className="flex-1 min-w-0 px-2.5 py-1.5 rounded-md bg-aether-bg border border-aether-border/60 text-xs text-aether-text placeholder-aether-muted/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-aether-primary"
               autoFocus
             />

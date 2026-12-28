@@ -204,7 +204,16 @@ const compilerToExtension = (compiler: string): string => {
 const getOnlineGdbId = (parsed: URL): string | null => {
   if (!/(^|\.)onlinegdb\.com$/i.test(parsed.hostname)) return null;
   const segs = parsed.pathname.split('/').filter(Boolean);
-  if ((segs[0] === 'embed' || segs[0] === 'fork') && segs[1] && /^[A-Za-z0-9_-]+$/.test(segs[1])) {
+  if (
+    (segs[0] === 'embed' ||
+      segs[0] === 'fork' ||
+      segs[0] === 'edit' ||
+      segs[0] === 'view' ||
+      segs[0] === 'share' ||
+      segs[0] === 'code') &&
+    segs[1] &&
+    /^[A-Za-z0-9_-]+$/.test(segs[1])
+  ) {
     return segs[1];
   }
   const reserved = new Set([
@@ -218,27 +227,61 @@ const getOnlineGdbId = (parsed: URL): string | null => {
   return null;
 };
 
+const onlineGdbLangToFilename = (langRaw: string, code: string): string => {
+  const l = langRaw.toLowerCase().trim();
+  if (l === 'c++' || l.startsWith('c++') || l === 'cpp') return 'main.cpp';
+  if (l === 'c' || l.startsWith('c ')) return 'main.c';
+  if (l.includes('python')) return 'main.py';
+  if (l.includes('java') && !l.includes('javascript')) return 'Main.java';
+  if (l.includes('javascript') || l.includes('node')) return 'main.js';
+  if (l.includes('typescript')) return 'main.ts';
+  if (l.includes('c#') || l.includes('csharp')) return 'Program.cs';
+  if (l === 'go' || l.includes('golang')) return 'main.go';
+  if (l.includes('rust')) return 'main.rs';
+  if (l.includes('php')) return 'main.php';
+  if (l.includes('ruby')) return 'main.rb';
+  if (l.includes('swift')) return 'main.swift';
+  if (l.includes('kotlin')) return 'Main.kt';
+  if (l.includes('scala')) return 'main.scala';
+  if (l.includes('haskell')) return 'main.hs';
+  if (l.includes('bash') || l.includes('shell')) return 'script.sh';
+  if (l.includes('sql')) return 'query.sql';
+  if (l === 'r') return 'main.r';
+  if (l.includes('perl')) return 'main.pl';
+  if (l.includes('lua')) return 'main.lua';
+  if (l.includes('html')) return 'index.html';
+
+  if (/^\s*#include\s*<iostream>|std::cout|using\s+namespace\s+std/m.test(code)) return 'main.cpp';
+  if (/^\s*#include\s*<stdio\.h>|printf\s*\(/m.test(code)) return 'main.c';
+  if (/\bpublic\s+static\s+void\s+main\s*\(/m.test(code)) return 'Main.java';
+  if (/^\s*def\s+\w+|^\s*import\s+\w+|print\s*\(/m.test(code) && !/console\.log/.test(code)) return 'main.py';
+  if (/console\.log\s*\(/m.test(code)) return 'main.js';
+  if (/package\s+main\b/m.test(code)) return 'main.go';
+  if (/fn\s+main\s*\(\s*\)/m.test(code)) return 'main.rs';
+  return 'onlinegdb.txt';
+};
+
 const extractOnlineGdbCode = (html: string): { name: string; content: string } | null => {
-  const editorMatch = html.match(/<textarea[^>]*id=["'](?:editor|code)["'][^>]*>([\s\S]*?)<\/textarea>/i);
-  const genericTextarea = html.match(/<textarea[^>]*>([\s\S]{10,}?)<\/textarea>/i);
+  const divEditorMatch = html.match(/<div[^>]*id=["']editor["'][^>]*>([\s\S]*?)<\/div>/i);
+  const textareaMatch = html.match(/<textarea[^>]*id=["'](?:editor|code)["'][^>]*>([\s\S]*?)<\/textarea>/i);
   const preMatch = html.match(/<pre[^>]*class=["'][^"']*code[^"']*["'][^>]*>([\s\S]*?)<\/pre>/i);
-  const rawCode = editorMatch?.[1] || preMatch?.[1] || genericTextarea?.[1] || '';
+  const rawCode = divEditorMatch?.[1] || textareaMatch?.[1] || preMatch?.[1] || '';
 
   if (!rawCode.trim()) return null;
 
   const decoded = decodeHtmlEntities(rawCode).trimEnd();
   if (!decoded.trim()) return null;
 
-  let name = 'onlinegdb.txt';
-  if (/^\s*#include\s*<iostream>|std::cout|using\s+namespace\s+std/m.test(decoded)) name = 'main.cpp';
-  else if (/^\s*#include\s*<stdio\.h>|printf\s*\(/m.test(decoded)) name = 'main.c';
-  else if (/\bpublic\s+static\s+void\s+main\s*\(/m.test(decoded)) name = 'Main.java';
-  else if (/^\s*def\s+\w+|^\s*import\s+\w+|print\s*\(/m.test(decoded) && !/console\.log/.test(decoded)) name = 'main.py';
-  else if (/console\.log\s*\(/m.test(decoded)) name = 'main.js';
-  else if (/package\s+main\b/m.test(decoded)) name = 'main.go';
-  else if (/fn\s+main\s*\(\s*\)/m.test(decoded)) name = 'main.rs';
+  const langAttr =
+    html.match(/<data[^>]*id=["'][^"']*snippet["'][^>]*lang=["']([^"']+)["']/i)?.[1] ||
+    html.match(/<option[^>]*selected[^>]*value=["']([^"']+)["']/i)?.[1] ||
+    html.match(/\blanguage:\s*([a-z0-9+#-]+)/i)?.[1] ||
+    '';
 
-  return { name, content: decoded };
+  return {
+    name: onlineGdbLangToFilename(langAttr, decoded),
+    content: decoded,
+  };
 };
 
 export default async function handler(req: IncomingRequest, res: OutgoingResponse) {
