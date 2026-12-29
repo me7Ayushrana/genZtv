@@ -1093,7 +1093,7 @@ export const CodeTile: React.FC<CodeTileProps> = ({ tile }) => {
       return;
     }
 
-    const effectiveStdin = stdinOverride !== undefined ? stdinOverride : stdin;
+    const effectiveStdin = stdinOverride ?? (showBatchInput ? stdin : '');
     const prompts = extractInputPrompts(activeLang, sourceCode);
 
     // Interactive terminal prompt inside the SAME console window when stdin is empty
@@ -1209,7 +1209,6 @@ export const CodeTile: React.FC<CodeTileProps> = ({ tile }) => {
       if (forceRunNow || nextValues.length >= interactivePrompts.length) {
         const combined = nextValues.join('\n');
         setPromptValues(nextValues);
-        setStdin(combined);
         void handleRun(true, combined);
       } else {
         setPromptValues(nextValues);
