@@ -18,13 +18,15 @@ import {
   Clock,
   Cpu,
   Terminal,
-  AlertCircle,
   Link2,
   ArrowLeft,
   ExternalLink,
   Eye,
   Maximize2,
   Minimize2,
+  RotateCcw,
+  Trash,
+  Keyboard,
 } from 'lucide-react';
 import type { CodeFileMeta, Tile } from '../../types';
 import { useWorkspaceStore } from '../../store/useWorkspace';
@@ -40,13 +42,19 @@ import {
   sanitizeRelativeCodePath,
   type CodeLanguage,
 } from '../../utils/codeLanguages';
+import {
+  buildInteractiveTranscript,
+  codeNeedsStdin,
+  extractInputPrompts,
+  type ConsolePrompt,
+} from '../../utils/codeConsole';
 import { createZipBlob } from '../../utils/codeZip';
 import { getOnlineGdbEmbedUrl } from '../../utils/urlHelper';
 
 const MonacoEditor = lazy(() => import('@monaco-editor/react'));
 
 type SaveStatus = 'saved' | 'saving' | 'unsaved' | 'error';
-type OutputTab = 'output' | 'input' | 'errors' | 'preview';
+type OutputTab = 'console' | 'preview';
 
 interface RunResult {
   engine?: 'judge0' | 'godbolt' | 'wandbox' | 'sandbox';
@@ -61,54 +69,6 @@ interface RunResult {
   error?: string;
   isError?: boolean;
 }
-
-const codeNeedsStdin = (lang: CodeLanguage, code: string): boolean => {
-  const stripHash = lang === 'python' || lang === 'ruby' || lang === 'bash' || lang === 'perl' || lang === 'r';
-  let stripped = code.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/[^\n]*/g, '');
-  if (stripHash) stripped = stripped.replace(/#[^\n]*/g, '');
-  switch (lang) {
-    case 'c':
-    case 'cpp':
-      return /\b(?:std::)?cin\s*>>|\bgetline\s*\(\s*(?:std::)?cin|\bscanf\s*\(|\bgetchar\s*\(|\bfgets\s*\([^)]*stdin/.test(
-        stripped
-      );
-    case 'python':
-      return /\binput\s*\(|\bsys\.stdin\b/.test(stripped);
-    case 'java':
-      return /\bScanner\s*\(\s*System\.in|\bBufferedReader\b|\bSystem\.in\.read\b/.test(stripped);
-    case 'csharp':
-      return /\bConsole\.Read(?:Line|Key)?\s*\(/.test(stripped);
-    case 'go':
-      return /\bfmt\.Scan\w*\s*\(|\bos\.Stdin\b/.test(stripped);
-    case 'rust':
-      return /\bio::stdin\b|\bstdin\s*\(\s*\)/.test(stripped);
-    case 'javascript':
-    case 'typescript':
-      return /\bprompt\s*\(|\bprocess\.stdin\b|\breadline\b/.test(stripped);
-    case 'ruby':
-      return /\bgets\b|\bSTDIN\b/.test(stripped);
-    case 'php':
-      return /\bSTDIN\b|\breadline\s*\(/.test(stripped);
-    case 'bash':
-      return /^\s*read\b/m.test(stripped);
-    case 'perl':
-      return /<STDIN>/.test(stripped);
-    case 'lua':
-      return /\bio\.read\s*\(/.test(stripped);
-    case 'swift':
-      return /\breadLine\s*\(/.test(stripped);
-    case 'scala':
-      return /\bStdIn\.read|\breadLine\s*\(/.test(stripped);
-    case 'kotlin':
-      return /\breadln(?:OrNull)?\s*\(|\breadLine\s*\(|\bScanner\s*\(\s*System\.in/.test(stripped);
-    case 'dart':
-      return /\bstdin\.readLineSync\s*\(/.test(stripped);
-    case 'haskell':
-      return /\b(?:getLine|getContents|interact)\b/.test(stripped);
-    default:
-      return false;
-  }
-};
 
 const runJavaScriptInSandbox = (sourceCode: string, stdin: string): Promise<RunResult> => {
   return new Promise((resolve) => {
@@ -391,13 +351,22 @@ export const CodeTile: React.FC<CodeTileProps> = ({ tile }) => {
   const [fileError, setFileError] = useState<string | null>(null);
 
   const [stdin, setStdin] = useState('');
-  const [needsInputHint, setNeedsInputHint] = useState(false);
-  const [outputTab, setOutputTab] = useState<OutputTab>(codeLanguage === 'web' ? 'preview' : 'output');
+  const [lastUsedStdin, setLastUsedStdin] = useState('');
+  const [lastUsedPrompts, setLastUsedPrompts] = useState<ConsolePrompt[]>([]);
+  const [showBatchInput, setShowBatchInput] = useState(false);
+  const [awaitingInput, setAwaitingInput] = useState(false);
+  const [interactivePrompts, setInteractivePrompts] = useState<ConsolePrompt[]>([]);
+  const [promptValues, setPromptValues] = useState<string[]>([]);
+  const [promptDraft, setPromptDraft] = useState('');
+  const [consoleHeight, setConsoleHeight] = useState(210);
+  const [outputTab, setOutputTab] = useState<OutputTab>(codeLanguage === 'web' ? 'preview' : 'console');
   const [isRunning, setIsRunning] = useState(false);
   const [runResult, setRunResult] = useState<RunResult | null>(null);
   const [webSrcDoc, setWebSrcDoc] = useState<string | null>(null);
   const [previewExpanded, setPreviewExpanded] = useState(false);
-  const stdinInputRef = useRef<HTMLTextAreaElement>(null);
+  const inlinePromptInputRef = useRef<HTMLInputElement>(null);
+  const consoleScrollRef = useRef<HTMLDivElement>(null);
+  const batchStdinRef = useRef<HTMLTextAreaElement>(null);
 
   const [showEmbedForm, setShowEmbedForm] = useState(false);
   const [embedInput, setEmbedInput] = useState(onlineGdbUrl);
@@ -622,7 +591,7 @@ export const CodeTile: React.FC<CodeTileProps> = ({ tile }) => {
       if (lang === 'web') {
         setOutputTab('preview');
       } else if (outputTab === 'preview') {
-        setOutputTab('output');
+        setOutputTab('console');
       }
 
       const existingMatch = filesRef.current.find((f) => detectLanguageFromFilename(f.name) === lang);
@@ -1060,7 +1029,7 @@ export const CodeTile: React.FC<CodeTileProps> = ({ tile }) => {
     window.setTimeout(() => URL.revokeObjectURL(url), 1000);
   }, []);
 
-  const handleRun = useCallback(async (skipInputPrompt = false) => {
+  const handleRun = useCallback(async (skipInputPrompt = false, stdinOverride?: string) => {
     if (embedMode) return;
     await flushDirtyFiles();
 
@@ -1074,6 +1043,7 @@ export const CodeTile: React.FC<CodeTileProps> = ({ tile }) => {
       Boolean(current && current.name.includes('.') && !isWebProjectFile && !detectedForFile && current.language === 'custom');
 
     if (hasCustomExt && current) {
+      setAwaitingInput(false);
       setRunResult({
         status: 'Edit-Only File',
         stdout: '',
@@ -1083,7 +1053,7 @@ export const CodeTile: React.FC<CodeTileProps> = ({ tile }) => {
         memory: null,
         isError: false,
       });
-      setOutputTab('errors');
+      setOutputTab('console');
       return;
     }
 
@@ -1091,6 +1061,7 @@ export const CodeTile: React.FC<CodeTileProps> = ({ tile }) => {
       isWebProjectFile ? 'web' : detectedForFile || codeLanguage;
 
     if (activeLang === 'web') {
+      setAwaitingInput(false);
       const doc = buildWebSrcDoc(current, filesRef.current, contentsRef.current);
       setWebSrcDoc(doc);
       setRunResult({
@@ -1108,6 +1079,7 @@ export const CodeTile: React.FC<CodeTileProps> = ({ tile }) => {
 
     const sourceCode = current ? contentsRef.current[current.id] ?? '' : '';
     if (!sourceCode.trim()) {
+      setAwaitingInput(false);
       setRunResult({
         status: 'Empty File',
         stdout: '',
@@ -1117,25 +1089,44 @@ export const CodeTile: React.FC<CodeTileProps> = ({ tile }) => {
         memory: null,
         isError: true,
       });
-      setOutputTab('errors');
+      setOutputTab('console');
       return;
     }
 
-    if (!skipInputPrompt && !stdin.trim() && codeNeedsStdin(activeLang, sourceCode)) {
-      setNeedsInputHint(true);
-      setOutputTab('input');
-      window.setTimeout(() => stdinInputRef.current?.focus(), 40);
+    const effectiveStdin = stdinOverride !== undefined ? stdinOverride : stdin;
+    const prompts = extractInputPrompts(activeLang, sourceCode);
+
+    // Interactive terminal prompt inside the SAME console window when stdin is empty
+    if (
+      stdinOverride === undefined &&
+      !skipInputPrompt &&
+      !showBatchInput &&
+      !effectiveStdin.trim() &&
+      codeNeedsStdin(activeLang, sourceCode)
+    ) {
+      const nextPrompts =
+        prompts.length > 0 ? prompts : [{ id: 'p-0', label: 'Enter input:' }];
+      setInteractivePrompts(nextPrompts);
+      setPromptValues([]);
+      setPromptDraft('');
+      setRunResult(null);
+      setAwaitingInput(true);
+      setOutputTab('console');
+      window.setTimeout(() => inlinePromptInputRef.current?.focus(), 40);
       return;
     }
-    setNeedsInputHint(false);
+
+    setAwaitingInput(false);
+    setLastUsedStdin(effectiveStdin);
+    setLastUsedPrompts(prompts);
+    setOutputTab('console');
 
     if (activeLang === 'javascript') {
       // Run JS immediately in an isolated browser sandbox (no same-origin access)
       setIsRunning(true);
       try {
-        const sandboxRes = await runJavaScriptInSandbox(sourceCode, stdin);
+        const sandboxRes = await runJavaScriptInSandbox(sourceCode, effectiveStdin);
         setRunResult(sandboxRes);
-        setOutputTab(sandboxRes.isError && !sandboxRes.stdout ? 'errors' : 'output');
       } finally {
         setIsRunning(false);
       }
@@ -1143,7 +1134,6 @@ export const CodeTile: React.FC<CodeTileProps> = ({ tile }) => {
     }
 
     setIsRunning(true);
-    setOutputTab('output');
     try {
       const res = await fetch('/api/code-run', {
         method: 'POST',
@@ -1151,7 +1141,7 @@ export const CodeTile: React.FC<CodeTileProps> = ({ tile }) => {
         body: JSON.stringify({
           language: activeLang,
           sourceCode,
-          stdin,
+          stdin: effectiveStdin,
         }),
       });
 
@@ -1167,7 +1157,6 @@ export const CodeTile: React.FC<CodeTileProps> = ({ tile }) => {
           memory: null,
           isError: true,
         });
-        setOutputTab('errors');
         return;
       }
 
@@ -1182,7 +1171,6 @@ export const CodeTile: React.FC<CodeTileProps> = ({ tile }) => {
           memory: null,
           isError: true,
         });
-        setOutputTab('errors');
         return;
       }
 
@@ -1199,11 +1187,6 @@ export const CodeTile: React.FC<CodeTileProps> = ({ tile }) => {
         truncated: Boolean(data.truncated),
         isError: hasError,
       });
-      if (!data.stdout && (data.stderr || data.compileOutput)) {
-        setOutputTab('errors');
-      } else {
-        setOutputTab('output');
-      }
     } catch {
       setRunResult({
         status: 'Network Error',
@@ -1214,11 +1197,46 @@ export const CodeTile: React.FC<CodeTileProps> = ({ tile }) => {
         memory: null,
         isError: true,
       });
-      setOutputTab('errors');
     } finally {
       setIsRunning(false);
     }
-  }, [codeLanguage, embedMode, flushDirtyFiles, stdin]);
+  }, [codeLanguage, embedMode, flushDirtyFiles, showBatchInput, stdin]);
+
+  const handleSubmitInlinePrompt = useCallback(
+    (forceRunNow = false) => {
+      const nextValues = [...promptValues, promptDraft];
+      setPromptDraft('');
+      if (forceRunNow || nextValues.length >= interactivePrompts.length) {
+        const combined = nextValues.join('\n');
+        setPromptValues(nextValues);
+        setStdin(combined);
+        void handleRun(true, combined);
+      } else {
+        setPromptValues(nextValues);
+        window.setTimeout(() => inlinePromptInputRef.current?.focus(), 20);
+      }
+    },
+    [handleRun, interactivePrompts.length, promptDraft, promptValues]
+  );
+
+  const handleConsoleResizeStart = useCallback(
+    (e: React.PointerEvent<HTMLDivElement>) => {
+      e.preventDefault();
+      const startY = e.clientY;
+      const startHeight = consoleHeight;
+      const onMove = (moveEvent: PointerEvent) => {
+        const delta = startY - moveEvent.clientY;
+        setConsoleHeight(Math.max(120, Math.min(520, startHeight + delta)));
+      };
+      const onUp = () => {
+        window.removeEventListener('pointermove', onMove);
+        window.removeEventListener('pointerup', onUp);
+      };
+      window.addEventListener('pointermove', onMove);
+      window.addEventListener('pointerup', onUp);
+    },
+    [consoleHeight]
+  );
 
   // Keep latest handlers in refs for Monaco commands
   const runRef = useRef(handleRun);
@@ -2079,15 +2097,28 @@ export const CodeTile: React.FC<CodeTileProps> = ({ tile }) => {
               </div>
             )}
 
-            {/* Bottom Console / Preview Panel */}
+            {/* Draggable Console Resize Handle */}
+            {!previewExpanded && (
+              <div
+                onPointerDown={handleConsoleResizeStart}
+                role="separator"
+                aria-orientation="horizontal"
+                aria-label="Resize console height"
+                title="Drag to resize console"
+                className="h-1.5 w-full bg-aether-border/30 hover:bg-aether-primary/60 cursor-row-resize transition-colors flex-shrink-0"
+              />
+            )}
+
+            {/* Unified Interactive Console / Preview Panel */}
             <div
-              className={`border-t border-aether-border/60 bg-aether-surface/70 flex flex-col min-h-0 ${
-                previewExpanded ? 'flex-1' : 'h-44 sm:h-48 flex-shrink-0'
+              style={!previewExpanded ? { height: `${consoleHeight}px` } : undefined}
+              className={`bg-[#09090d] text-zinc-100 flex flex-col min-h-0 ${
+                previewExpanded ? 'flex-1' : 'flex-shrink-0'
               }`}
             >
-              {/* Console Tabs */}
-              <div className="flex items-center justify-between gap-2 px-2 py-1 border-b border-aether-border/40 flex-shrink-0">
-                <div className="flex items-center gap-1" role="tablist" aria-label="Code runner panels">
+              {/* Console Header */}
+              <div className="flex items-center justify-between gap-2 px-2.5 py-1 border-b border-white/10 bg-white/[0.03] flex-shrink-0">
+                <div className="flex items-center gap-1" role="tablist" aria-label="Console views">
                   {isWebMode && (
                     <button
                       type="button"
@@ -2096,8 +2127,8 @@ export const CodeTile: React.FC<CodeTileProps> = ({ tile }) => {
                       onClick={() => setOutputTab('preview')}
                       className={`px-2 py-1 rounded text-[11px] font-medium flex items-center gap-1 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-aether-primary ${
                         outputTab === 'preview'
-                          ? 'bg-aether-text/[0.12] text-aether-text'
-                          : 'text-aether-muted hover:text-aether-text'
+                          ? 'bg-white/[0.12] text-white'
+                          : 'text-zinc-400 hover:text-zinc-100'
                       }`}
                     >
                       <Eye className="w-3 h-3" aria-hidden="true" />
@@ -2107,51 +2138,25 @@ export const CodeTile: React.FC<CodeTileProps> = ({ tile }) => {
                   <button
                     type="button"
                     role="tab"
-                    aria-selected={outputTab === 'output'}
-                    onClick={() => setOutputTab('output')}
-                    className={`px-2 py-1 rounded text-[11px] font-medium flex items-center gap-1 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-aether-primary ${
-                      outputTab === 'output'
-                        ? 'bg-aether-text/[0.12] text-aether-text'
-                        : 'text-aether-muted hover:text-aether-text'
+                    aria-selected={outputTab === 'console'}
+                    onClick={() => setOutputTab('console')}
+                    className={`px-2 py-1 rounded text-[11px] font-medium flex items-center gap-1.5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-aether-primary ${
+                      outputTab === 'console'
+                        ? 'bg-white/[0.12] text-white'
+                        : 'text-zinc-400 hover:text-zinc-100'
                     }`}
                   >
                     <Terminal className="w-3 h-3" aria-hidden="true" />
-                    <span>Output</span>
-                  </button>
-                  <button
-                    type="button"
-                    role="tab"
-                    aria-selected={outputTab === 'input'}
-                    onClick={() => setOutputTab('input')}
-                    className={`px-2 py-1 rounded text-[11px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-aether-primary ${
-                      outputTab === 'input'
-                        ? 'bg-aether-text/[0.12] text-aether-text'
-                        : 'text-aether-muted hover:text-aether-text'
-                    }`}
-                  >
-                    Input
-                  </button>
-                  <button
-                    type="button"
-                    role="tab"
-                    aria-selected={outputTab === 'errors'}
-                    onClick={() => setOutputTab('errors')}
-                    className={`px-2 py-1 rounded text-[11px] font-medium flex items-center gap-1 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-aether-primary ${
-                      outputTab === 'errors'
-                        ? 'bg-aether-text/[0.12] text-aether-text'
-                        : errorText
-                        ? 'text-red-400 hover:text-red-300'
-                        : 'text-aether-muted hover:text-aether-text'
-                    }`}
-                  >
-                    <AlertCircle className="w-3 h-3" aria-hidden="true" />
-                    <span>Errors</span>
+                    <span>Console</span>
+                    {errorText && (
+                      <span className="w-1.5 h-1.5 rounded-full bg-red-400" aria-label="Has errors" />
+                    )}
                   </button>
                 </div>
 
-                <div className="flex items-center gap-2 min-w-0">
+                <div className="flex items-center gap-1.5 min-w-0">
                   {runResult?.engine && (
-                    <span className="hidden lg:inline-flex items-center px-1.5 py-0.5 rounded bg-aether-text/[0.06] border border-aether-border/40 text-[9px] uppercase tracking-wider text-aether-muted">
+                    <span className="hidden lg:inline-flex items-center px-1.5 py-0.5 rounded bg-white/[0.06] border border-white/10 text-[9px] uppercase tracking-wider text-zinc-400">
                       {runResult.engine}
                     </span>
                   )}
@@ -2163,23 +2168,61 @@ export const CodeTile: React.FC<CodeTileProps> = ({ tile }) => {
                     </span>
                   )}
                   {runResult?.time && (
-                    <span className="hidden md:inline-flex items-center gap-1 text-[10px] font-mono text-aether-muted">
+                    <span className="hidden md:inline-flex items-center gap-1 text-[10px] font-mono text-zinc-400">
                       <Clock className="w-2.5 h-2.5" aria-hidden="true" />
                       {runResult.time}
                     </span>
                   )}
                   {runResult?.memory && (
-                    <span className="hidden md:inline-flex items-center gap-1 text-[10px] font-mono text-aether-muted">
+                    <span className="hidden md:inline-flex items-center gap-1 text-[10px] font-mono text-zinc-400">
                       <Cpu className="w-2.5 h-2.5" aria-hidden="true" />
                       {runResult.memory}
                     </span>
+                  )}
+                  {outputTab === 'console' && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShowBatchInput((prev) => {
+                            const next = !prev;
+                            if (next) window.setTimeout(() => batchStdinRef.current?.focus(), 40);
+                            return next;
+                          });
+                        }}
+                        title="Toggle side-by-side batch input (stdin)"
+                        aria-label="Toggle batch input"
+                        className={`px-1.5 py-0.5 rounded border text-[10px] font-medium flex items-center gap-1 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-aether-primary ${
+                          showBatchInput
+                            ? 'bg-aether-primary/20 border-aether-primary/50 text-white'
+                            : 'border-white/10 text-zinc-400 hover:text-zinc-100 hover:bg-white/[0.06]'
+                        }`}
+                      >
+                        <Keyboard className="w-3 h-3" aria-hidden="true" />
+                        <span className="hidden sm:inline">Stdin</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setRunResult(null);
+                          setAwaitingInput(false);
+                          setPromptValues([]);
+                          setPromptDraft('');
+                        }}
+                        title="Clear console"
+                        aria-label="Clear console"
+                        className="p-1 rounded text-zinc-400 hover:text-zinc-100 hover:bg-white/[0.08]"
+                      >
+                        <Trash className="w-3 h-3" aria-hidden="true" />
+                      </button>
+                    </>
                   )}
                   <button
                     type="button"
                     onClick={() => setPreviewExpanded((v) => !v)}
                     aria-label={previewExpanded ? 'Restore console height' : 'Expand console panel'}
                     title={previewExpanded ? 'Restore split' : 'Expand panel'}
-                    className="p-1 rounded text-aether-muted hover:text-aether-text hover:bg-aether-text/[0.08] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-aether-primary"
+                    className="p-1 rounded text-zinc-400 hover:text-zinc-100 hover:bg-white/[0.08] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-aether-primary"
                   >
                     {previewExpanded ? (
                       <Minimize2 className="w-3 h-3" aria-hidden="true" />
@@ -2191,7 +2234,7 @@ export const CodeTile: React.FC<CodeTileProps> = ({ tile }) => {
               </div>
 
               {/* Console Body */}
-              <div className="flex-1 min-h-0 overflow-auto">
+              <div className="flex-1 min-h-0 flex overflow-hidden">
                 {outputTab === 'preview' && isWebMode ? (
                   webSrcDoc !== null ? (
                     <iframe
@@ -2201,69 +2244,177 @@ export const CodeTile: React.FC<CodeTileProps> = ({ tile }) => {
                       className="w-full h-full border-0 bg-white"
                     />
                   ) : (
-                    <div className="h-full flex flex-col items-center justify-center p-4 text-center text-xs text-aether-muted gap-1">
+                    <div className="w-full h-full flex flex-col items-center justify-center p-4 text-center text-xs text-zinc-400 gap-1">
                       <span>Press <strong>Run</strong> (Ctrl/Cmd+Enter) to preview HTML / CSS / JS.</span>
                       <span className="text-[10px] opacity-75">
                         Runs in a sandboxed iframe without same-origin access.
                       </span>
                     </div>
                   )
-                ) : outputTab === 'input' ? (
-                  <div className="h-full flex flex-col min-h-0">
-                    {needsInputHint && (
-                      <div className="px-2.5 py-1.5 bg-amber-500/10 border-b border-amber-500/30 flex items-center justify-between gap-2 flex-shrink-0 flex-wrap">
-                        <span className="text-[11px] text-amber-300">
-                          This program reads input. Enter values below (one per line), then press <strong>Run</strong>.
-                        </span>
-                        <div className="flex items-center gap-1.5">
-                          <button
-                            type="button"
-                            onClick={() => void handleRun(true)}
-                            className="px-2 py-0.5 rounded bg-aether-primary hover:bg-aether-primary-hover text-white text-[10px] font-semibold"
-                          >
-                            Run with Input
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setNeedsInputHint(false);
-                              void handleRun(true);
-                            }}
-                            className="px-2 py-0.5 rounded border border-aether-border/60 text-aether-muted hover:text-aether-text text-[10px]"
-                          >
-                            Run Empty
-                          </button>
+                ) : (
+                  <>
+                    {/* Unified Terminal Output + Interactive Input + Inline Errors */}
+                    <div
+                      ref={consoleScrollRef}
+                      onClick={() => {
+                        if (awaitingInput) inlinePromptInputRef.current?.focus();
+                      }}
+                      className="flex-1 min-w-0 overflow-auto p-3 font-mono text-xs leading-relaxed flex flex-col gap-2"
+                    >
+                      {isRunning ? (
+                        <div className="flex items-center gap-2 text-zinc-300">
+                          <Loader2 className="w-3.5 h-3.5 animate-spin text-aether-primary" aria-hidden="true" />
+                          <span>Compiling &amp; running…</span>
                         </div>
+                      ) : awaitingInput ? (
+                        <div className="flex flex-col gap-1">
+                          {interactivePrompts.slice(0, promptValues.length).map((p, idx) => (
+                            <div key={p.id} className="whitespace-pre-wrap break-words">
+                              <span className="text-zinc-200">{p.label} </span>
+                              <span className="text-emerald-400 font-semibold">{promptValues[idx]}</span>
+                            </div>
+                          ))}
+                          {interactivePrompts[promptValues.length] && (
+                            <div className="flex items-center gap-1.5 flex-wrap">
+                              <span className="text-zinc-200 whitespace-pre">
+                                {interactivePrompts[promptValues.length].label}
+                              </span>
+                              <input
+                                ref={inlinePromptInputRef}
+                                type="text"
+                                value={promptDraft}
+                                onChange={(e) => setPromptDraft(e.target.value)}
+                                onKeyDown={(e) => {
+                                  if (e.key === 'Enter') {
+                                    e.preventDefault();
+                                    e.stopPropagation();
+                                    handleSubmitInlinePrompt(e.ctrlKey || e.metaKey);
+                                  } else if (e.key === 'Escape') {
+                                    setAwaitingInput(false);
+                                  }
+                                }}
+                                placeholder="type here & press Enter…"
+                                aria-label={interactivePrompts[promptValues.length].label}
+                                className="flex-1 min-w-[140px] bg-white/[0.06] border border-emerald-500/40 rounded px-2 py-0.5 text-emerald-300 font-mono text-xs placeholder-zinc-500 focus:outline-none focus:border-emerald-400"
+                              />
+                              <button
+                                type="button"
+                                onClick={() => handleSubmitInlinePrompt(true)}
+                                className="px-2 py-0.5 rounded bg-emerald-600 hover:bg-emerald-500 text-white text-[10px] font-sans font-semibold flex-shrink-0"
+                              >
+                                Run now
+                              </button>
+                            </div>
+                          )}
+                          <p className="text-[10px] font-sans text-zinc-500 mt-1">
+                            Type your input directly in the console and press <strong>Enter</strong> (or open <strong>Stdin</strong> for multi-line input).
+                          </p>
+                        </div>
+                      ) : runResult ? (
+                        <div className="flex flex-col gap-2">
+                          {runResult.stdout && (
+                            <pre className="whitespace-pre-wrap break-words text-zinc-100 m-0">
+                              {buildInteractiveTranscript(
+                                runResult.stdout,
+                                lastUsedStdin,
+                                lastUsedPrompts
+                              ).map((seg, idx) =>
+                                seg.type === 'echo' ? (
+                                  <span key={idx} className="text-emerald-400 font-semibold">
+                                    {seg.text}
+                                  </span>
+                                ) : (
+                                  <React.Fragment key={idx}>{seg.text}</React.Fragment>
+                                )
+                              )}
+                            </pre>
+                          )}
+
+                          {errorText && (
+                            <pre className="whitespace-pre-wrap break-words text-red-400 bg-red-500/10 border border-red-500/20 rounded-md p-2 m-0">
+                              {errorText}
+                            </pre>
+                          )}
+
+                          {!runResult.stdout && !errorText && (
+                            <span className="text-zinc-500">(Program produced no output)</span>
+                          )}
+
+                          <div className="pt-2 mt-1 border-t border-white/[0.07] flex items-center justify-between gap-2 flex-wrap text-[10px] font-sans text-zinc-500">
+                            <span>
+                              {runResult.isError ? 'Finished with errors' : 'Program finished'}
+                              {runResult.time ? ` in ${runResult.time}` : ''}
+                              {lastUsedStdin ? ` · stdin: ${JSON.stringify(lastUsedStdin.replace(/\n/g, ' ↵ '))}` : ''}
+                            </span>
+                            <div className="flex items-center gap-1.5">
+                              {activeFile &&
+                                codeNeedsStdin(
+                                  detectLanguageFromFilename(activeFile.name) || codeLanguage,
+                                  currentContent
+                                ) && (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setStdin('');
+                                      void handleRun(false, undefined);
+                                    }}
+                                    className="px-2 py-0.5 rounded bg-white/[0.07] hover:bg-white/[0.14] text-emerald-300 flex items-center gap-1"
+                                  >
+                                    <Keyboard className="w-2.5 h-2.5" aria-hidden="true" />
+                                    <span>New Input</span>
+                                  </button>
+                                )}
+                              <button
+                                type="button"
+                                onClick={() => void handleRun(true, lastUsedStdin)}
+                                className="px-2 py-0.5 rounded bg-white/[0.07] hover:bg-white/[0.14] text-zinc-200 flex items-center gap-1"
+                              >
+                                <RotateCcw className="w-2.5 h-2.5" aria-hidden="true" />
+                                <span>Re-run</span>
+                              </button>
+                            </div>
+                          </div>
+                        </div>
+                      ) : (
+                        <div className="text-zinc-500 text-xs font-sans">
+                          Press <strong className="text-zinc-300">Run</strong> (<kbd className="font-mono text-[10px] px-1 py-0.5 rounded bg-white/[0.07] text-zinc-300">Ctrl/Cmd+Enter</kbd>) — output, errors, and input prompts all appear right here.
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Optional Side-by-Side Batch Stdin Pane (never hides Output) */}
+                    {showBatchInput && (
+                      <div className="w-44 sm:w-56 flex-shrink-0 border-l border-white/10 bg-black/30 flex flex-col min-h-0">
+                        <div className="px-2 py-1 border-b border-white/10 flex items-center justify-between text-[10px] text-zinc-400">
+                          <span className="font-semibold uppercase tracking-wider">Batch Input</span>
+                          {stdin && (
+                            <button
+                              type="button"
+                              onClick={() => setStdin('')}
+                              className="text-zinc-500 hover:text-zinc-200"
+                            >
+                              Clear
+                            </button>
+                          )}
+                        </div>
+                        <textarea
+                          ref={batchStdinRef}
+                          value={stdin}
+                          onChange={(e) => setStdin(e.target.value)}
+                          onKeyDown={(e) => {
+                            if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+                              e.preventDefault();
+                              e.stopPropagation();
+                              void handleRun(true, stdin);
+                            }
+                          }}
+                          placeholder="Paste inputs&#10;(one per line)&#10;Ctrl+Enter to run"
+                          aria-label="Batch standard input"
+                          className="flex-1 w-full p-2 bg-transparent font-mono text-xs text-emerald-300 placeholder-zinc-600 resize-none focus:outline-none"
+                        />
                       </div>
                     )}
-                    <textarea
-                      ref={stdinInputRef}
-                      value={stdin}
-                      onChange={(e) => setStdin(e.target.value)}
-                      onKeyDown={(e) => {
-                        if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
-                          e.preventDefault();
-                          e.stopPropagation();
-                          void handleRun(true);
-                        }
-                      }}
-                      placeholder="Enter standard input (stdin), one value per line — e.g. 5"
-                      aria-label="Standard input"
-                      className="flex-1 w-full p-2.5 bg-transparent font-mono text-xs text-aether-text placeholder-aether-muted/60 resize-none focus:outline-none"
-                    />
-                  </div>
-                ) : outputTab === 'errors' ? (
-                  <pre className="p-2.5 font-mono text-xs text-red-400 whitespace-pre-wrap break-words">
-                    {errorText || 'No errors.'}
-                  </pre>
-                ) : (
-                  <pre className="p-2.5 font-mono text-xs text-aether-text whitespace-pre-wrap break-words">
-                    {isRunning
-                      ? 'Executing code...'
-                      : runResult
-                      ? runResult.stdout || (errorText ? 'Program finished with errors. Check the Errors tab.' : '(No output)')
-                      : 'Press Run (Ctrl/Cmd+Enter) to execute your code.'}
-                  </pre>
+                  </>
                 )}
               </div>
             </div>
