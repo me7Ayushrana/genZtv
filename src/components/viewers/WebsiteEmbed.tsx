@@ -21,7 +21,12 @@ import {
   Check,
   Download,
 } from 'lucide-react';
-import { getDomainName, normalizeWebsiteUrl, isKnownEmbedBlockedUrl } from '../../utils/urlHelper';
+import {
+  getDomainName,
+  normalizeWebsiteUrl,
+  isKnownEmbedBlockedUrl,
+  isJsFrameBustingUrl,
+} from '../../utils/urlHelper';
 import { suppressDistractionFor } from '../../utils/focusSuppress';
 import { isSafariBrowser, getExtensionsPageUrl, RECOMMENDED_BROWSERS } from '../../utils/browserHelper';
 import {
@@ -114,6 +119,7 @@ export const WebsiteEmbed: React.FC<WebsiteEmbedProps> = ({ tile }) => {
 
     for (const tab of tabs) {
       if (!isKnownEmbedBlockedUrl(tab.url)) continue;
+      if (isJsFrameBustingUrl(tab.url)) continue;
       if (!isDomainApproved(extState, tab.url)) continue;
       if (ruleReadyMap[tab.id]) continue;
 
@@ -657,13 +663,17 @@ export const WebsiteEmbed: React.FC<WebsiteEmbedProps> = ({ tile }) => {
 
   const activeIsKnownBlocked =
     Boolean(activeTab) && isKnownEmbedBlockedUrl(activeTab!.url);
+  const activeIsJsFrameBusted =
+    Boolean(activeTab) && isJsFrameBustingUrl(activeTab!.url);
   const activeIsApprovedByExt =
     Boolean(activeTab) && isDomainApproved(extState, activeTab!.url);
   const activeShouldUseIframe =
     Boolean(activeTab) &&
     (!activeIsKnownBlocked ||
       Boolean(forceIframeMap[activeTab!.id]) ||
-      (activeIsApprovedByExt && Boolean(ruleReadyMap[activeTab!.id])));
+      (!activeIsJsFrameBusted &&
+        activeIsApprovedByExt &&
+        Boolean(ruleReadyMap[activeTab!.id])));
   const activeShowBlockedCard = Boolean(activeTab) && !activeShouldUseIframe;
 
   return (
@@ -899,13 +909,14 @@ export const WebsiteEmbed: React.FC<WebsiteEmbedProps> = ({ tile }) => {
         {tabs.map((tab) => {
           const isSelected = !isAddingTab && activeTab?.id === tab.id;
           const isKnownBlockedTab = isKnownEmbedBlockedUrl(tab.url);
+          const isJsFrameBusted = isJsFrameBustingUrl(tab.url);
           const isApprovedByExt = isDomainApproved(extState, tab.url);
           const isPreparingExtRule =
-            isKnownBlockedTab && isApprovedByExt && !ruleReadyMap[tab.id];
+            isKnownBlockedTab && !isJsFrameBusted && isApprovedByExt && !ruleReadyMap[tab.id];
           const isBlocked =
             isKnownBlockedTab &&
             !forceIframeMap[tab.id] &&
-            !(isApprovedByExt && ruleReadyMap[tab.id]);
+            (isJsFrameBusted || !(isApprovedByExt && ruleReadyMap[tab.id]));
           const isLoading = !!loadingMap[tab.id] || isPreparingExtRule;
           const hostDomain = normalizeHostDomain(tab.url);
 
@@ -939,6 +950,8 @@ export const WebsiteEmbed: React.FC<WebsiteEmbedProps> = ({ tile }) => {
                     <h3 className="text-sm font-bold text-aether-text">
                       {popupOpenMap[tab.id]
                         ? `${tab.title} is open over this tile`
+                        : isJsFrameBusted
+                        ? `${tab.title} can't run inside an iframe`
                         : isPreparingExtRule
                         ? `Enabling frame rule for ${hostDomain}...`
                         : extState.installed
@@ -948,6 +961,10 @@ export const WebsiteEmbed: React.FC<WebsiteEmbedProps> = ({ tile }) => {
                     <p className="text-[11px] text-aether-muted leading-relaxed">
                       {popupOpenMap[tab.id] ? (
                         'Use the controls below to focus or close the popup window. Actions here do not count as focus distractions.'
+                      ) : isJsFrameBusted ? (
+                        <>
+                          <strong className="text-aether-text/90">{hostDomain}</strong> blocks embedded views inside its own JavaScript — even with <strong className="text-aether-text/90">genZtv Frame Helper</strong> enabled, it won&apos;t run inside an iframe. Open it over this tile in a floating window (keeps your login) or in a new tab.
+                        </>
                       ) : extState.installed ? (
                         <>
                           <strong>genZtv Frame Helper</strong> is detected. Approving <code className="font-mono text-aether-text/80">{hostDomain}</code> applies a tab-scoped session rule only on genZtv tabs and removes it when the tab closes.
@@ -1003,7 +1020,7 @@ export const WebsiteEmbed: React.FC<WebsiteEmbedProps> = ({ tile }) => {
                           <PanelRightOpen className="w-3.5 h-3.5" /> Re-align
                         </button>
                       </>
-                    ) : extState.installed && !isApprovedByExt ? (
+                    ) : !isJsFrameBusted && extState.installed && !isApprovedByExt ? (
                       <>
                         <button
                           type="button"

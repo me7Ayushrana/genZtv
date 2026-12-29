@@ -250,6 +250,39 @@ const KNOWN_EMBED_BLOCKED_DOMAINS = [
   'web.telegram.org',
 ];
 
+// Sites that actively detect iframes inside their own JavaScript (window.top !== window.self)
+// and refuse to run even after X-Frame-Options / CSP headers are removed by the extension.
+const JS_FRAME_BUSTING_DOMAINS = [
+  'claude.ai',
+  'chatgpt.com',
+  'chat.openai.com',
+  'mail.google.com',
+  'accounts.google.com',
+  'discord.com',
+  'web.whatsapp.com',
+  'web.telegram.org',
+  'linear.app',
+];
+
+/**
+ * Returns true if the URL's host runs client-side JS frame detection that
+ * blocks embedded views even when X-Frame-Options / CSP headers are stripped.
+ */
+export const isJsFrameBustingUrl = (urlString: string): boolean => {
+  try {
+    const parsed = new URL(urlString);
+    const host = parsed.hostname.toLowerCase().replace(/^www\./, '');
+    if (parsed.pathname.startsWith('/embed') || host.startsWith('player.')) {
+      return false;
+    }
+    return JS_FRAME_BUSTING_DOMAINS.some(
+      (domain) => host === domain || host.endsWith(`.${domain}`)
+    );
+  } catch {
+    return false;
+  }
+};
+
 /**
  * Returns true if the URL's host is known to send X-Frame-Options or
  * Content-Security-Policy frame-ancestors headers blocking iframe embeds.
